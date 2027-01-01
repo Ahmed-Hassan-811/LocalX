@@ -9,6 +9,8 @@ A site where people share experiences of places they have visited, so others can
 | File | What it is |
 |---|---|
 | `public/index.html` | The whole site: page, styles and code in one file. No build step. |
+| `public/privacy.html` | Privacy page. Update it whenever the site starts storing something new. |
+| `public/terms.html` | The rules people agree to when they sign in. |
 | `public/_headers` | Security headers. Also hides the site from Google until launch. |
 | `wrangler.toml` | Deploy settings. Cloudflare reads it on every push. |
 | `README.md` | This file. |
@@ -35,11 +37,10 @@ Pushing to `main` deploys automatically. Cloudflare Worker name: `localx`. Build
 
 - **Step 1 (done):** front end
 - **Step 2 (done):** shared database, hosted on Cloudflare
-- **Step 3 (this version):** Google sign-in
-- **Step 4 (next):** bot checks, report button, privacy and terms pages
+- **Step 3 (done):** Google sign-in
+- **Step 4 (this version):** report button, review queue, blocking, privacy and terms pages
+- **Step 5 (next):** photo upload
 
 ## Before going public
 
 Remove the `X-Robots-Tag` line from `public/_headers` so Google can find the site.
-
-Finish bot checks, a report button, and the privacy and terms pages.

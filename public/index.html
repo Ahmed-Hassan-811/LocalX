@@ -142,6 +142,16 @@
     .btn:disabled { opacity: 0.6; cursor: default; }
     .btn.wide { width: 100%; padding: 15px; font-size: 16px; }
     .btn.danger { color: #fca5a5; }
+    .signin-terms { margin-top: 16px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+    .signin-terms a, .page-links a, .report-box a { color: var(--accent-teal); }
+    .page-links { padding: 30px 20px; text-align: center; font-size: 14px; line-height: 2; color: var(--text-muted); }
+    .count { background: var(--accent-orange); color: #1c0a00; font-weight: 700; font-size: 12px; padding: 0 7px; border-radius: 10px; }
+    .block { margin-bottom: 30px; }
+    .block h3 { margin-bottom: 14px; }
+    .report-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+    .report-box .form-control { margin-bottom: 10px; }
+    .report-list { margin: 10px 0 0 18px; font-size: 14px; line-height: 1.6; color: #fdba74; overflow-wrap: anywhere; }
+    .review .place-actions { margin: 14px 0 0; }
     .signin-text { margin: 10px 0 18px; line-height: 1.5; color: var(--text-muted); }
     .google-button { min-height: 44px; color-scheme: light; }
     .star-input { display: flex; gap: 2px; }
@@ -168,7 +178,9 @@
     .review-text { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
     .review-tip { margin-top: 10px; font-size: 14px; line-height: 1.5; color: #7fe3d6; overflow-wrap: anywhere; }
     .review .photo { height: 180px; margin-top: 12px; border-radius: 10px; }
-    .delete-btn { margin-left: auto; background: none; border: none; color: #fca5a5; font-size: 14px; text-decoration: underline; padding: 4px; }
+    .review-tools { margin-left: auto; display: flex; gap: 10px; }
+    .text-btn { background: none; border: none; color: var(--text-muted); font-size: 14px; text-decoration: underline; padding: 4px; }
+    .delete-btn { background: none; border: none; color: #fca5a5; font-size: 14px; text-decoration: underline; padding: 4px; }
 
     /* ===== TOAST ===== */
     .toast {
@@ -208,7 +220,7 @@
     <a class="nav-item" href="#/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
     <a class="nav-item" href="#/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
     <a class="nav-item" href="#/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
-    <a class="nav-item" href="#/account"><i class="fa-solid fa-user"></i><span>Account</span></a>
+    <a class="nav-item" href="#/account"><i class="fa-solid fa-user"></i><span>Account <span class="count" id="waiting" hidden></span></span></a>
   </nav>
 
   <main class="main-wrapper" id="main">
@@ -239,6 +251,7 @@
         <h3>Sign in to share</h3>
         <p class="signin-text">It keeps reviews honest: one review per person, per place. Anyone can read without signing in.</p>
         <div class="google-button"></div>
+        <p class="signin-terms">By signing in you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy page</a>.</p>
       </div>
       <form class="form-card" id="share-form" hidden>
         <div class="form-group">
@@ -290,6 +303,7 @@
         <h3>Sign in to LocalX</h3>
         <p class="signin-text">Share experiences and manage them from any device. LocalX keeps your first name and a Google account number. It does not keep your email address.</p>
         <div class="google-button"></div>
+        <p class="signin-terms">By signing in you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy page</a>.</p>
       </div>
       <div id="account-info" hidden>
         <p>Signed in as <strong id="account-name"></strong></p>
@@ -297,10 +311,16 @@
           <button class="btn ghost" id="sign-out">Sign out</button>
           <button class="btn ghost danger" id="delete-account">Delete account</button>
         </div>
+        <div class="block" id="admin-panel" hidden></div>
+        <div class="block" id="hidden-list" hidden></div>
         <h3 style="margin-bottom:14px">Places you reviewed</h3>
         <div id="mine-list" class="card-grid"></div>
       </div>
     </section>
+
+    <footer class="page-links">
+      <a href="/privacy">Privacy</a> &nbsp; <a href="/terms">Terms</a> &nbsp; <a href="mailto:dev.811.create@gmail.com">Contact</a>
+    </footer>
   </main>
 
   <div class="modal-overlay" id="place-modal">
@@ -339,8 +359,13 @@ const local = {
 const list = v => Array.isArray(v) ? v : [];
 let saved = list(local.get('saved', []));     // ids of places with a heart
 
-let me = null;                                // { name } when signed in, otherwise null
+const CONTACT = 'dev.811.create@gmail.com';
+const REASONS = ['Spam or advertising', 'Offensive or hateful', 'False or misleading', 'Private information', 'Something else'];   // same list as the Worker
+
+let me = null;                                // { name, isAdmin, blocked } when signed in, otherwise null
 let mine = [];                                // ids of your own experiences
+let hiddenPosts = [];                         // your posts that visitors cannot see
+let waiting = 0;                              // admin only: reported posts to check
 let clientId = '';                            // Google client ID, sent by the Worker
 
 // Calls the Worker. Throws an Error whose message can be shown to the user.
@@ -371,9 +396,15 @@ async function loadData() {
   } catch { status = 'error'; }
 }
 
+function showWaiting() {
+  $('waiting').hidden = !waiting;
+  $('waiting').textContent = waiting;
+}
+
 async function loadMe() {
-  try { ({ user: me, mine, clientId } = await api('/me')); }
-  catch { me = null; mine = []; }
+  try { ({ user: me, mine, hidden: hiddenPosts, waiting = 0, clientId } = await api('/me')); }
+  catch { me = null; mine = []; hiddenPosts = []; waiting = 0; }
+  showWaiting();
 }
 
 const norm = s => s.toLowerCase().trim().replace(/\s+/g, ' ');   // same rule as the Worker
@@ -393,7 +424,8 @@ async function addExperience(input) {
 
 async function deleteExperience(id) {
   await api('/experiences/' + encodeURIComponent(id), 'DELETE');
-  const { placeId } = db.experiences.find(e => e.id === id);
+  hiddenPosts = hiddenPosts.filter(e => e.id !== id);
+  const placeId = db.experiences.find(e => e.id === id)?.placeId;
   db.experiences = db.experiences.filter(e => e.id !== id);
   mine = mine.filter(m => m !== id);
   if (!experiencesOf(placeId).length) db.places = db.places.filter(p => p.id !== placeId);
@@ -513,6 +545,8 @@ const render = {
   account() {
     showSignIn();
     const places = db.places.filter(p => experiencesOf(p.id).some(e => mine.includes(e.id)));
+    renderHidden();
+    if (me?.isAdmin) renderQueue(); else $('admin-panel').hidden = true;
     fill('mine-list', places, 'You have not reviewed anywhere yet. <a href="#/share">Share your first experience</a>.');
   },
 
@@ -543,11 +577,17 @@ function renderPlace(p) {
           ${starsHTML(e.stars)}
           <strong>${esc(e.author || 'Anonymous')}</strong>
           <span class="muted">${new Date(e.createdAt).toLocaleDateString()}</span>
-          ${mine.includes(e.id) ? `<button class="delete-btn" data-delete="${esc(e.id)}">Delete</button>` : ''}
+          <span class="review-tools">
+            ${mine.includes(e.id)
+              ? `<button class="delete-btn" data-delete="${esc(e.id)}">Delete</button>`
+              : `<button class="text-btn" data-report="${esc(e.id)}">Report</button>`}
+            ${me?.isAdmin && !mine.includes(e.id) ? `<button class="delete-btn" data-decide="remove" data-id="${esc(e.id)}">Remove</button>` : ''}
+          </span>
         </div>
         <p class="review-text">${esc(e.text)}</p>
         ${e.tip ? `<p class="review-tip"><i class="fa-solid fa-lightbulb"></i> ${esc(e.tip)}</p>` : ''}
         ${e.photo ? photoHTML(e.photo, iconOf(p), '', 'Photo of ' + p.name) : ''}
+        <div class="report-box" hidden></div>
       </div>`).join('')}`;
 }
 
@@ -637,12 +677,20 @@ document.addEventListener('click', async e => {
     try { await deleteExperience(del.dataset.delete); }
     catch (err) { del.disabled = false; showToast(err.message); return; }
     render[section]();
-    if (getPlace(placeId)) renderPlace(getPlace(placeId)); else closePlace();
+    if ($('place-modal').classList.contains('active')) {
+      if (getPlace(placeId)) renderPlace(getPlace(placeId)); else closePlace();
+    }
     showToast('Deleted');
     return;
   }
 
   if (e.target.closest('[data-retry]')) { start(); return; }
+
+  const report = e.target.closest('[data-report]');
+  if (report) { openReport(report); return; }
+
+  const decision = e.target.closest('[data-decide]');
+  if (decision) { await sendDecision(decision); return; }
 
   const link = e.target.closest('[data-link]');
   if (link) {
@@ -676,6 +724,102 @@ document.addEventListener('keydown', e => {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 });
+
+/* ----- Reporting a post ----- */
+function openReport(button) {
+  const box = button.closest('.review').querySelector('.report-box');
+  box.hidden = !box.hidden;
+  if (box.hidden) return;
+  if (!me) {
+    box.innerHTML = `<a href="#/account">Sign in</a> to report this post, or email <a href="mailto:${CONTACT}">${CONTACT}</a>.`;
+    return;
+  }
+  box.innerHTML = `
+    <form>
+      <label>What is wrong with this post?
+        <select class="form-control" name="reason">${REASONS.map(r => `<option>${r}</option>`).join('')}</select>
+      </label>
+      <label>Details (optional)
+        <textarea class="form-control" name="details" rows="2" maxlength="300"></textarea>
+      </label>
+      <button class="btn" type="submit">Send report</button>
+    </form>`;
+  box.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const send = box.querySelector('[type=submit]');
+    send.disabled = true;
+    try {
+      await api('/reports', 'POST', { experienceId: button.dataset.report, reason: e.target.reason.value, details: e.target.details.value });
+      box.textContent = 'Thank you. We will check this post.';
+      button.remove();
+    } catch (err) { send.disabled = false; showToast(err.message); }
+  });
+}
+
+/* ----- Your hidden posts ----- */
+function renderHidden() {
+  $('hidden-list').hidden = !me || (!hiddenPosts.length && !me.blocked);
+  $('hidden-list').innerHTML = `
+    <h3>${me?.blocked ? 'Your account is blocked' : 'Hidden posts'}</h3>
+    <p class="signin-text">${me?.blocked ? 'You cannot post or report, and visitors cannot see your posts.' : 'Visitors cannot see these. They were reported or broke the <a class="text-link" href="/terms">terms</a>.'}
+      If you think this is a mistake, email <a class="text-link" href="mailto:${CONTACT}">${CONTACT}</a>.</p>
+    ${hiddenPosts.map(h => `
+      <div class="review">
+        <div class="review-head"><strong>${esc(h.place)}</strong>
+          <span class="review-tools"><button class="delete-btn" data-delete="${esc(h.id)}">Delete</button></span></div>
+        <p class="review-text">${esc(h.text)}</p>
+      </div>`).join('')}`;
+}
+
+/* ----- Review queue (admin only - the Worker checks this again) ----- */
+async function renderQueue() {
+  const panel = $('admin-panel');
+  panel.hidden = false;
+  if (!panel.innerHTML) panel.innerHTML = '<h3>Review queue</h3><p class="muted">Loading...</p>';
+  let q;
+  try { q = await api('/admin/queue'); }
+  catch (err) { panel.innerHTML = `<h3>Review queue</h3><p class="muted">${esc(err.message)}</p>`; return; }
+  waiting = q.waiting.length;
+  showWaiting();
+
+  const act = (action, id, label, cls = 'ghost') => `<button class="btn ${cls}" data-decide="${action}" data-id="${esc(id)}">${label}</button>`;
+  const post = (p, buttons) => `
+    <div class="review">
+      <div class="review-head">${starsHTML(p.stars)} <strong>${esc(p.author || 'Anonymous')}</strong>
+        <span class="muted">on ${esc(p.place)}, ${esc(p.area)}</span></div>
+      <p class="review-text">${esc(p.text)}</p>
+      ${p.tip ? `<p class="review-tip">${esc(p.tip)}</p>` : ''}
+      ${p.photo ? `<p class="review-tip">Photo: <a class="text-link" href="${esc(safePhoto(p.photo))}" target="_blank" rel="noopener noreferrer">${esc(p.photo)}</a></p>` : ''}
+      ${p.reports ? `<ul class="report-list">${p.reports.map(r => `<li>${esc(r.reason)}${r.details ? ': ' + esc(r.details) : ''}</li>`).join('')}</ul>` : ''}
+      <div class="place-actions">${buttons}</div>
+    </div>`;
+
+  panel.innerHTML = `
+    <h3>Review queue</h3>
+    ${q.waiting.length ? q.waiting.map(p => post(p,
+        act('keep', p.id, p.hidden ? 'Show again' : 'Keep') + act('remove', p.id, 'Remove') +
+        (p.hasAccount ? act('block', p.id, 'Remove and block person', 'ghost danger') : ''))).join('')
+      : '<p class="muted">Nothing to check. Reported posts appear here.</p>'}
+    ${q.removed.length ? `<h3 style="margin-top:24px">Removed posts</h3>${q.removed.map(p => post(p, act('keep', p.id, 'Show again'))).join('')}` : ''}
+    ${q.blocked.length ? `<h3 style="margin-top:24px">Blocked people</h3>${q.blocked.map(b => `
+      <div class="review"><div class="review-head"><strong>${esc(b.name)}</strong></div>
+        <div class="place-actions">${act('unblock', b.id, 'Unblock')}</div></div>`).join('')}` : ''}`;
+}
+
+async function sendDecision(button) {
+  const { decide, id } = button.dataset;
+  if (decide === 'block' && !confirm('Block this person? All their posts will be hidden and they cannot post again. You can undo this later.')) return;
+  if (decide === 'remove' && !confirm('Remove this post? Visitors will no longer see it. You can undo this from your Account page.')) return;
+  button.disabled = true;
+  try {
+    await api('/admin/decide', 'POST', { action: decide, id });
+    await Promise.all([loadData(), loadMe()]);
+    const openId = location.hash.startsWith('#/place/') && decodeURIComponent(location.hash.split('/')[2]);
+    render[section]();
+    if (openId) { if (getPlace(openId)) renderPlace(getPlace(openId)); else closePlace(); }
+    showToast('Done');
+  } catch (err) { button.disabled = false; showToast(err.message); }
+}
 
 /* ----- Google sign-in ----- */
 let googleReady;   // loads Google's script once, and only when it is needed
@@ -731,6 +875,10 @@ async function onGoogleSignIn({ credential }) {
 function signedOut(message) {
   me = null;
   mine = [];
+  hiddenPosts = [];
+  waiting = 0;
+  showWaiting();
+  $('admin-panel').innerHTML = '';
   $('share-form').reset();     // do not leave a draft or name for the next person
   setStars(0);
   render[section]();
