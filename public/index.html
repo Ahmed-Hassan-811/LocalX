@@ -4,8 +4,9 @@
   Owner: Dev.811 (Ahmed Hassan)
 
   Places and experiences live in a shared database, reached through the
-  localx-api Worker (see API_URL below). This browser only keeps the saved
-  hearts and a private key that lets it delete its own posts.
+  localx-api Worker (see API_URL below). Anyone can read. Posting needs Google
+  sign-in. The sign-in cookie belongs to the Worker and this page cannot read it.
+  This browser only keeps the saved hearts.
 
   How the data fits together:
     place       = somewhere you can go (name, area, category)
@@ -140,6 +141,9 @@
     .btn.ghost { background: transparent; border: 1px solid var(--line); }
     .btn:disabled { opacity: 0.6; cursor: default; }
     .btn.wide { width: 100%; padding: 15px; font-size: 16px; }
+    .btn.danger { color: #fca5a5; }
+    .signin-text { margin: 10px 0 18px; line-height: 1.5; color: var(--text-muted); }
+    .google-button { min-height: 44px; color-scheme: light; }
     .star-input { display: flex; gap: 2px; }
     .star-input button { background: none; border: none; color: #55657d; font-size: 26px; padding: 6px; }
     .star-input button.on { color: var(--star); }
@@ -204,6 +208,7 @@
     <a class="nav-item" href="#/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
     <a class="nav-item" href="#/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
     <a class="nav-item" href="#/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
+    <a class="nav-item" href="#/account"><i class="fa-solid fa-user"></i><span>Account</span></a>
   </nav>
 
   <main class="main-wrapper" id="main">
@@ -230,7 +235,12 @@
 
     <section id="share" class="section">
       <h2 class="section-title">Share an experience</h2>
-      <form class="form-card" id="share-form">
+      <div class="form-card" id="share-signin">
+        <h3>Sign in to share</h3>
+        <p class="signin-text">It keeps reviews honest: one review per person, per place. Anyone can read without signing in.</p>
+        <div class="google-button"></div>
+      </div>
+      <form class="form-card" id="share-form" hidden>
         <div class="form-group">
           <label for="f-name">Place name</label>
           <input id="f-name" class="form-control" list="place-names" maxlength="80" autocomplete="off" placeholder="E.g., Saidpur Village" required>
@@ -262,8 +272,8 @@
           <input type="url" id="f-photo" class="form-control" maxlength="1000" placeholder="https://...">
         </div>
         <div class="form-group">
-          <label for="f-author">Your name (optional)</label>
-          <input id="f-author" class="form-control" maxlength="40" autocomplete="name" placeholder="Shown with your post">
+          <label for="f-author">Name shown with your post</label>
+          <input id="f-author" class="form-control" maxlength="40" autocomplete="nickname" required>
         </div>
         <button type="submit" class="btn wide">Share experience</button>
       </form>
@@ -272,6 +282,24 @@
     <section id="saved" class="section">
       <h2 class="section-title">Saved places</h2>
       <div id="saved-list" class="card-grid"></div>
+    </section>
+
+    <section id="account" class="section">
+      <h2 class="section-title">Account</h2>
+      <div class="form-card" id="account-signin">
+        <h3>Sign in to LocalX</h3>
+        <p class="signin-text">Share experiences and manage them from any device. LocalX keeps your first name and a Google account number. It does not keep your email address.</p>
+        <div class="google-button"></div>
+      </div>
+      <div id="account-info" hidden>
+        <p>Signed in as <strong id="account-name"></strong></p>
+        <div class="place-actions">
+          <button class="btn ghost" id="sign-out">Sign out</button>
+          <button class="btn ghost danger" id="delete-account">Delete account</button>
+        </div>
+        <h3 style="margin-bottom:14px">Places you reviewed</h3>
+        <div id="mine-list" class="card-grid"></div>
+      </div>
     </section>
   </main>
 
@@ -310,14 +338,10 @@ const local = {
 };
 const list = v => Array.isArray(v) ? v : [];
 let saved = list(local.get('saved', []));     // ids of places with a heart
-let mine = list(local.get('mine', []));       // ids of experiences posted from this browser
 
-// Random private key. It proves to the server that this browser wrote a post.
-let deviceKey = local.get('key', '');
-if (!/^[\w-]{32,64}$/.test(deviceKey)) {
-  deviceKey = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
-  local.set('key', deviceKey);
-}
+let me = null;                                // { name } when signed in, otherwise null
+let mine = [];                                // ids of your own experiences
+let clientId = '';                            // Google client ID, sent by the Worker
 
 // Calls the Worker. Throws an Error whose message can be shown to the user.
 async function api(path, method = 'GET', body) {
@@ -325,12 +349,14 @@ async function api(path, method = 'GET', body) {
   try {
     res = await fetch(API_URL + path, {
       method,
-      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-Device-Key': deviceKey },
+      credentials: 'include',                 // sends the sign-in cookie
+      headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(15000)
     });
   } catch { throw new Error('Could not reach LocalX. Check your connection and try again.'); }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.error === 'signed_out') { me = null; mine = []; showSignIn(); }
   if (!res.ok) throw new Error(data.message || 'LocalX is having a problem. Please try again.');
   return data;
 }
@@ -345,6 +371,11 @@ async function loadData() {
   } catch { status = 'error'; }
 }
 
+async function loadMe() {
+  try { ({ user: me, mine, clientId } = await api('/me')); }
+  catch { me = null; mine = []; }
+}
+
 const norm = s => s.toLowerCase().trim().replace(/\s+/g, ' ');   // same rule as the Worker
 const getPlace = id => db.places.find(p => p.id === id);
 const experiencesOf = id => db.experiences.filter(e => e.placeId === id).sort((a, b) => b.createdAt - a.createdAt);
@@ -354,7 +385,7 @@ const findPlace = (name, area) => db.places.find(p => norm(p.name) === norm(name
 async function addExperience(input) {
   const { place, experience } = await api('/experiences', 'POST', input);
   mine.push(experience.id);
-  local.set('mine', mine);
+  me.name = experience.author;
   if (!getPlace(place.id)) db.places.push(place);
   db.experiences.push(experience);
   return place;
@@ -365,7 +396,6 @@ async function deleteExperience(id) {
   const { placeId } = db.experiences.find(e => e.id === id);
   db.experiences = db.experiences.filter(e => e.id !== id);
   mine = mine.filter(m => m !== id);
-  local.set('mine', mine);
   if (!experiencesOf(placeId).length) db.places = db.places.filter(p => p.id !== placeId);
 }
 
@@ -480,7 +510,14 @@ const render = {
     fill('saved-list', db.places.filter(p => saved.includes(p.id)), 'No saved places yet. Tap the heart on a place to keep it here.');
   },
 
+  account() {
+    showSignIn();
+    const places = db.places.filter(p => experiencesOf(p.id).some(e => mine.includes(e.id)));
+    fill('mine-list', places, 'You have not reviewed anywhere yet. <a href="#/share">Share your first experience</a>.');
+  },
+
   share() {
+    showSignIn();
     $('place-names').innerHTML = [...new Set(db.places.map(p => p.name))].map(n => `<option value="${esc(n)}"></option>`).join('');
     updateMatch();
   }
@@ -495,7 +532,7 @@ function renderPlace(p) {
     <p class="card-area" style="font-size:15px"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}</p>
     <p>${ratingHTML(p.id)}</p>
     <div class="place-actions">
-      <a class="btn" href="#/share/${encodeURIComponent(p.id)}"><i class="fa-solid fa-pen"></i> Add your experience</a>
+      ${list.some(e => mine.includes(e.id)) ? '' : `<a class="btn" href="#/share/${encodeURIComponent(p.id)}"><i class="fa-solid fa-pen"></i> Add your experience</a>`}
       <a class="btn ghost" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Directions</a>
       <button class="btn ghost" data-link="${esc(p.id)}"><i class="fa-solid fa-share-nodes"></i> Send</button>
     </div>
@@ -516,7 +553,7 @@ function renderPlace(p) {
 
 /* ======================================================================
    ROUTER - the address bar decides what is on screen:
-     #/home  #/explore  #/saved  #/share  #/share/<placeId>  #/place/<placeId>
+     #/home  #/explore  #/saved  #/account  #/share  #/share/<placeId>  #/place/<placeId>
    ====================================================================== */
 let section = '';          // section currently showing
 let openedInside = false;  // true when the place was opened from within the site
@@ -640,6 +677,80 @@ document.addEventListener('keydown', e => {
   }
 });
 
+/* ----- Google sign-in ----- */
+let googleReady;   // loads Google's script once, and only when it is needed
+
+function loadGoogle() {
+  googleReady ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = () => {
+      google.accounts.id.initialize({ client_id: clientId, callback: onGoogleSignIn });
+      resolve();
+    };
+    s.onerror = () => { s.remove(); googleReady = null; reject(); };
+    document.head.append(s);
+  });
+  return googleReady;
+}
+
+// Shows either the sign-in box or the signed-in parts of Share and Account.
+async function showSignIn() {
+  $('share-signin').hidden = $('account-signin').hidden = !!me;
+  $('share-form').hidden = $('account-info').hidden = !me;
+  if (me) {
+    $('account-name').textContent = me.name;
+    if (!$('f-author').value) $('f-author').value = me.name;
+    return;
+  }
+  const box = document.querySelector(`#${section} .google-button`);
+  if (!box || box.dataset.done) return;
+  if (status === 'loading') { box.textContent = 'Loading...'; return; }
+  if (status === 'error') { box.innerHTML = '<button class="btn ghost" data-retry>Could not connect. Try again</button>'; return; }
+  if (!clientId) { box.innerHTML = '<button class="btn ghost" data-retry>Sign-in is not available. Try again</button>'; return; }
+  try {
+    await loadGoogle();
+    if (box.dataset.done) return;
+    box.textContent = '';
+    google.accounts.id.renderButton(box, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' });
+    box.dataset.done = '1';
+  } catch { box.innerHTML = '<button class="btn ghost" data-retry>Google did not load. Try again</button>'; }
+}
+
+// Google calls this with a signed token. The Worker checks it is genuine.
+async function onGoogleSignIn({ credential }) {
+  try {
+    await api('/auth/google', 'POST', { credential });
+    await loadMe();
+    if (!me) throw new Error('Your browser blocked the sign-in cookie. Allow cookies for LocalX and try again.');
+    render[section]();
+    showToast(`Welcome, ${me.name}`);
+  } catch (err) { showToast(err.message); }
+}
+
+function signedOut(message) {
+  me = null;
+  mine = [];
+  $('share-form').reset();     // do not leave a draft or name for the next person
+  setStars(0);
+  render[section]();
+  showToast(message);
+}
+
+$('sign-out').addEventListener('click', async () => {
+  try { await api('/auth/logout', 'POST'); signedOut('Signed out'); }
+  catch (err) { showToast(err.message); }
+});
+
+$('delete-account').addEventListener('click', async () => {
+  if (!confirm('Delete your account and every experience you shared? This cannot be undone.')) return;
+  try {
+    await api('/me', 'DELETE');
+    await loadData();
+    signedOut('Your account was deleted');
+  } catch (err) { showToast(err.message); }
+});
+
 /* ----- Share form ----- */
 let stars = 0;
 $('f-cat').innerHTML = Object.keys(CATEGORIES).map(c => `<option>${c}</option>`).join('');
@@ -711,7 +822,7 @@ $('share-form').addEventListener('submit', async e => {
 
 /* ----- Start ----- */
 async function start() {
-  const loading = loadData();
+  const loading = Promise.all([loadData(), loadMe()]);
   if (!section) route(); else render[section]();   // show the page right away
   await loading;
   render[section]();

@@ -28,16 +28,18 @@ Pushing to `main` deploys automatically. Cloudflare Worker name: `localx`. Build
 - One place has many experiences. A post about a place with the same name and area joins that place.
 - Ratings are calculated from the experiences and never stored.
 - Saved hearts stay in the visitor's own browser.
-- A post can be deleted only from the browser that made it, until sign-in is added.
+- Anyone can read. Posting needs Google sign-in, with one review per person per place.
+- People can delete their own posts, or their whole account, from any device.
 
 ## Status
 
 - **Step 1 (done):** front end
-- **Step 2 (this version):** shared database
-- **Step 3 (next):** Google sign-in
+- **Step 2 (done):** shared database, hosted on Cloudflare
+- **Step 3 (this version):** Google sign-in
+- **Step 4 (next):** bot checks, report button, privacy and terms pages
 
 ## Before going public
 
 Remove the `X-Robots-Tag` line from `public/_headers` so Google can find the site.
 
-Finish sign-in, bot checks, a report button, and the privacy and terms pages.
+Finish bot checks, a report button, and the privacy and terms pages.
