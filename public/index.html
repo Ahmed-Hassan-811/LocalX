@@ -71,6 +71,7 @@
       color: var(--text-muted); font-size: 12px; text-decoration: none; padding: 2px 8px; transition: 0.2s;
     }
     .nav-item i { font-size: 20px; }
+    @media (max-width: 420px) { .nav-item { padding: 2px 3px; font-size: 11px; } }
     .nav-item.active { color: var(--accent-teal); }
 
     /* ===== SEARCH ===== */
@@ -131,6 +132,14 @@
     .filter-btn { padding: 8px 20px; background: var(--card-bg); color: var(--text-main); border: none; border-radius: 20px; white-space: nowrap; font-size: 14px; }
     .filter-btn.active { background: var(--accent-purple); font-weight: bold; }
 
+    /* ===== MAP ===== */
+    .map-box { position: relative; height: 62vh; height: 62dvh; min-height: 340px; overflow: hidden; border-radius: var(--radius-lg); background: var(--card-bg); color: #1e293b; }
+    .map-box.small { height: 300px; min-height: 0; border-radius: var(--radius-md); margin: 12px 0; }
+    .map-message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; color: var(--text-muted); }
+    .map-note { margin: 16px 0; line-height: 1.7; color: var(--text-muted); overflow-wrap: anywhere; }
+    .map-note a { color: var(--accent-teal); }
+    .pin-status { margin: 10px 0; font-size: 14px; line-height: 1.5; color: var(--text-muted); }
+
     /* ===== FORM ===== */
     .form-card { max-width: 600px; margin: 0 auto; padding: 25px; background: var(--card-bg); border-radius: var(--radius-lg); }
     .form-group { margin-bottom: 18px; }
@@ -150,6 +159,9 @@
     .block h3 { margin-bottom: 14px; }
     .report-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
     .report-box .form-control { margin-bottom: 10px; }
+    .removed { margin-top: 20px; }
+    .removed summary { cursor: pointer; padding: 10px 0; color: var(--text-muted); }
+    .removed .review { opacity: 0.75; }
     .report-list { margin: 10px 0 0 18px; font-size: 14px; line-height: 1.6; color: #fdba74; overflow-wrap: anywhere; }
     .review .place-actions { margin: 14px 0 0; }
     .signin-text { margin: 10px 0 18px; line-height: 1.5; color: var(--text-muted); }
@@ -199,7 +211,7 @@
       #app-container { flex-direction: row; }
       .nav-bar { position: static; width: 250px; height: 100%; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 30px 0; border-top: none; border-right: 1px solid var(--card-bg); }
       .nav-brand { display: flex; align-items: center; gap: 10px; padding: 0 25px 40px; font: 700 20px 'Poppins', sans-serif; }
-      .nav-item { flex-direction: row; gap: 15px; padding: 18px 25px; font-size: 16px; }
+      .nav-item { flex: none; flex-direction: row; gap: 15px; padding: 18px 25px; font-size: 16px; }
       .nav-item i { width: 25px; text-align: center; }
       .nav-item:hover { background: rgba(255, 255, 255, 0.05); }
       .nav-item.active { background: rgba(20, 184, 166, 0.12); }
@@ -218,6 +230,7 @@
     <div class="nav-brand"><i class="fa-solid fa-earth-americas" style="color: var(--accent-teal);"></i> LocalX</div>
     <a class="nav-item" href="#/home"><i class="fa-solid fa-house"></i><span>Home</span></a>
     <a class="nav-item" href="#/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
+    <a class="nav-item" href="#/map"><i class="fa-solid fa-map-location-dot"></i><span>Map</span></a>
     <a class="nav-item" href="#/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
     <a class="nav-item" href="#/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
     <a class="nav-item" href="#/account"><i class="fa-solid fa-user"></i><span>Account <span class="count" id="waiting" hidden></span></span></a>
@@ -268,6 +281,11 @@
           <label for="f-cat">Category</label>
           <select id="f-cat" class="form-control"></select>
         </div>
+        <div class="form-group" id="pin-group">
+          <span class="label">Where is it? (optional)</span>
+          <button type="button" class="btn ghost" id="pin-open">Add a pin on the map</button>
+          <div id="form-picker"></div>
+        </div>
         <div class="form-group">
           <span class="label" id="stars-label">Your rating</span>
           <div class="star-input" id="star-input" role="group" aria-labelledby="stars-label"></div>
@@ -290,6 +308,22 @@
         </div>
         <button type="submit" class="btn wide">Share experience</button>
       </form>
+    </section>
+
+    <section id="map" class="section">
+      <h2 class="section-title">Map</h2>
+      <div class="map-box" id="main-map"></div>
+      <p class="map-note" id="map-note"></p>
+    </section>
+
+    <!-- Opened from a place that has no pin yet, or by the admin to move one. -->
+    <section id="pin" class="section">
+      <h2 class="section-title" id="pin-title">Add to map</h2>
+      <div id="pin-picker"></div>
+      <div class="place-actions">
+        <button class="btn" id="pin-save">Save pin</button>
+        <button class="btn ghost" id="pin-cancel">Cancel</button>
+      </div>
     </section>
 
     <section id="saved" class="section">
@@ -417,7 +451,7 @@ async function addExperience(input) {
   const { place, experience } = await api('/experiences', 'POST', input);
   mine.push(experience.id);
   me.name = experience.author;
-  if (!getPlace(place.id)) db.places.push(place);
+  if (getPlace(place.id)) Object.assign(getPlace(place.id), place); else db.places.push(place);
   db.experiences.push(experience);
   return place;
 }
@@ -472,8 +506,32 @@ const starsHTML = n => `<span class="gold" role="img" aria-label="${n} out of 5 
 const coverOf = p => experiencesOf(p.id).map(e => e.photo).find(Boolean) || '';
 const photoHTML = (url, icon, cls, alt) => `<div class="photo ${cls}"><i class="fa-solid ${icon}"></i>${url ? `<img src="${esc(safePhoto(url))}" alt="${esc(alt)}" loading="lazy">` : ''}</div>`;
 const iconOf = p => CATEGORIES[p.category] || 'fa-location-dot';
-// A plain Google Maps search link: free, and needs no API key.
-const mapsUrl = p => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${p.name}, ${p.area}`);
+const hasPin = p => p.lat != null && p.lng != null;
+// Plain Google Maps links: free, and need no API key. With a pin, directions go to the exact spot.
+const mapsUrl = p => hasPin(p)
+  ? `https://www.google.com/maps/dir/?api=1&destination=${Number(p.lat)},${Number(p.lng)}`
+  : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${p.name}, ${p.area}`);
+
+// Distance in km between two points on the earth (haversine formula).
+function distanceKm(a, b) {
+  const rad = d => d * Math.PI / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+const distanceText = km => km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} m` : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+
+// Asks the browser where the visitor is. The answer stays in this page.
+let here = null;
+function locate() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('This browser cannot share your location.'));
+    navigator.geolocation.getCurrentPosition(
+      pos => { here = { lat: pos.coords.latitude, lng: pos.coords.longitude }; resolve(here); },
+      err => reject(new Error(err.code === 1 ? 'Location is turned off for LocalX. Allow it in your browser settings.' : 'Could not find your location. Please try again.')),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
 
 let toastTimer;
 function showToast(msg) {
@@ -503,7 +561,7 @@ function cardHTML(p) {
           ${ratingHTML(p.id)}
         </div>
         <h3 class="card-title"><a href="#/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>
-        <p class="card-area"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}</p>
+        <p class="card-area"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}${nearMe && here && hasPin(p) ? ` &middot; ${distanceText(distanceKm(here, p))} away` : ''}</p>
         ${latest ? `<p class="card-quote">"${esc(latest.text)}"</p>` : ''}
       </div>
     </article>`;
@@ -517,6 +575,7 @@ const fill = (id, places, emptyHTML) => {
 const latestTime = p => experiencesOf(p.id)[0]?.createdAt ?? 0;
 
 let filter = 'All';
+let nearMe = false;   // Explore: nearest places first
 const render = {
   home() {
     const none = 'Nothing here yet. <a href="#/share">Share the first experience</a>.';
@@ -525,7 +584,7 @@ const render = {
   },
 
   explore() {
-    $('category-filters').innerHTML = ['All', ...Object.keys(CATEGORIES)].map(c =>
+    $('category-filters').innerHTML = `<button class="filter-btn ${nearMe ? 'active' : ''}" id="near-me" aria-pressed="${nearMe}">Near me</button>` + ['All', ...Object.keys(CATEGORIES)].map(c =>
       `<button class="filter-btn ${c === filter ? 'active' : ''}" data-cat="${c}" aria-pressed="${c === filter}">${c}</button>`).join('');
     // Every word typed must appear somewhere: name, area, category or any review.
     const words = norm($('searchInput').value).split(' ').filter(Boolean);
@@ -534,13 +593,20 @@ const render = {
       const text = norm([p.name, p.area, p.category, ...experiencesOf(p.id).flatMap(e => [e.text, e.tip || ''])].join(' '));
       return words.every(w => text.includes(w));
     }).sort((a, b) => scoreOf(b.id) - scoreOf(a.id));
-    $('explore-title').textContent = filter === 'All' ? 'All places' : filter;
+    if (nearMe && here) {   // places without a pin go last
+      const km = p => hasPin(p) ? distanceKm(here, p) : Infinity;
+      found.sort((a, b) => km(a) === km(b) ? 0 : km(a) - km(b));
+    }
+    $('explore-title').textContent = (filter === 'All' ? 'All places' : filter) + (nearMe ? ', nearest first' : '');
     fill('explore-list', found, 'No places match. Been somewhere that should be here? <a href="#/share">Share it</a>.');
   },
 
   saved() {
     fill('saved-list', db.places.filter(p => saved.includes(p.id)), 'No saved places yet. Tap the heart on a place to keep it here.');
   },
+
+  map() { renderMap(); },
+  pin() { renderPin(); },
 
   account() {
     showSignIn();
@@ -568,6 +634,8 @@ function renderPlace(p) {
     <div class="place-actions">
       ${list.some(e => mine.includes(e.id)) ? '' : `<a class="btn" href="#/share/${encodeURIComponent(p.id)}"><i class="fa-solid fa-pen"></i> Add your experience</a>`}
       <a class="btn ghost" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Directions</a>
+      ${hasPin(p) ? `<a class="btn ghost" href="#/map/${encodeURIComponent(p.id)}"><i class="fa-solid fa-map"></i> Show on map</a>` : ''}
+      ${!hasPin(p) || me?.isAdmin ? `<a class="btn ghost" href="#/pin/${encodeURIComponent(p.id)}"><i class="fa-solid fa-location-dot"></i> ${hasPin(p) ? 'Move pin' : 'Add to map'}</a>` : ''}
       <button class="btn ghost" data-link="${esc(p.id)}"><i class="fa-solid fa-share-nodes"></i> Send</button>
     </div>
     <h3 style="margin-bottom:14px">Experiences</h3>
@@ -593,7 +661,7 @@ function renderPlace(p) {
 
 /* ======================================================================
    ROUTER - the address bar decides what is on screen:
-     #/home  #/explore  #/saved  #/account  #/share  #/share/<placeId>  #/place/<placeId>
+     #/home  #/explore  #/map  #/map/<placeId>  #/pin/<placeId>  #/saved  #/account  #/share  #/share/<placeId>  #/place/<placeId>
    ====================================================================== */
 let section = '';          // section currently showing
 let openedInside = false;  // true when the place was opened from within the site
@@ -626,8 +694,18 @@ function route() {
   $('place-modal').classList.remove('active');
   document.title = 'LocalX - find places through real experiences';
   const target = Object.hasOwn(render, page) ? page : 'home';
+  if (page === 'pin') {
+    if (status !== 'ok') { showSection('home'); return; }          // start() calls route() again after loading
+    pinPlace = getPlace(id);
+    if (!pinPlace) { location.replace('#/home'); return; }
+    if (!me) { showToast('Please sign in to add a pin.'); location.replace('#/account'); return; }
+    pinFromPlace = wasOpen;
+    if (section === 'pin') renderPin();
+  }
+  mapFocus = page === 'map' ? getPlace(id) : null;
   if (page === 'share' && getPlace(id)) prefill(getPlace(id));
   showSection(target);
+  if (mapFocus) focusMap();
   if (wasOpen && returnFocus?.isConnected) returnFocus.focus();
 }
 
@@ -668,6 +746,16 @@ document.addEventListener('click', async e => {
 
   const cat = e.target.closest('[data-cat]');
   if (cat) { filter = cat.dataset.cat; render.explore(); return; }
+
+  if (e.target.id === 'near-me') {
+    if (!nearMe) {
+      e.target.textContent = 'Finding you...';
+      try { await locate(); } catch (err) { showToast(err.message); render.explore(); return; }
+    }
+    nearMe = !nearMe;
+    render.explore();
+    return;
+  }
 
   const del = e.target.closest('[data-delete]');
   if (del) {
@@ -723,6 +811,181 @@ document.addEventListener('keydown', e => {
     if (e.shiftKey && (document.activeElement === first || document.activeElement === $('modal-content'))) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
+});
+
+/* ======================================================================
+   MAP - MapLibre draws it, OpenFreeMap supplies the streets. Both are free
+   and need no key. The library loads only when a map is first opened.
+   ====================================================================== */
+const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const MAP_LIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
+const START = { center: [73.05, 33.65], zoom: 9.5 };   // Islamabad and Rawalpindi, used when nothing has a pin yet
+
+let mapReady;
+function loadMapLibrary() {
+  mapReady ??= new Promise((resolve, reject) => {
+    const css = document.createElement('link');
+    // "integrity" makes the browser refuse the file if anyone has changed it.
+    Object.assign(css, { rel: 'stylesheet', href: MAP_LIB + '.css', crossOrigin: 'anonymous', integrity: 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK' });
+    const js = document.createElement('script');
+    Object.assign(js, { src: MAP_LIB + '.js', crossOrigin: 'anonymous', integrity: 'sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF' });
+    const loaded = el => new Promise((ok, no) => { el.onload = ok; el.onerror = no; });
+    const both = Promise.all([loaded(css), loaded(js)]);   // the map measures itself, so the styles must be ready too
+    both.then(resolve, () => { js.remove(); css.remove(); mapReady = null; reject(new Error()); });
+    document.head.append(css, js);
+  });
+  return mapReady;
+}
+
+// Makes a map inside a box, or shows a message there if it cannot.
+async function createMap(box, options, retry) {
+  box.innerHTML = '<div class="map-message">Loading map...</div>';
+  try {
+    await loadMapLibrary();
+    box.innerHTML = '';
+    const map = new maplibregl.Map({ container: box, style: MAP_STYLE, maxPitch: 0, dragRotate: false, ...options });
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+    return map;
+  } catch {
+    box.innerHTML = '<div class="map-message"><span>The map could not load.<br><br><button type="button" class="btn ghost">Try again</button></span></div>';
+    box.querySelector('button').onclick = retry;
+    return null;
+  }
+}
+
+/* ----- Map tab ----- */
+let mainMap = null;     // promise for the map, so it is only made once
+let mapFocus = null;    // place to zoom to, from "Show on map"
+
+const pinData = () => ({
+  type: 'FeatureCollection',
+  features: db.places.filter(hasPin).map(p => ({
+    type: 'Feature', properties: { id: p.id, name: p.name },
+    geometry: { type: 'Point', coordinates: [p.lng, p.lat] }
+  }))
+});
+
+async function renderMap() {
+  const missing = db.places.filter(p => !hasPin(p));
+  $('map-note').innerHTML = status !== 'ok' ? '' : missing.length
+    ? 'Not on the map yet. Know where it is? Open it and tap "Add to map": ' + missing.slice(0, 20).map(p => `<a href="#/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a>`).join(', ')
+    : 'Tap a pin to read the experiences.';
+
+  if (mainMap) {
+    const map = await mainMap;
+    if (!map) return;
+    map.resize();
+    map.getSource('places')?.setData(pinData());
+    return;
+  }
+  const pins = db.places.filter(hasPin);
+  const view = pins.length
+    ? { bounds: pins.reduce((b, p) => [Math.min(b[0], p.lng), Math.min(b[1], p.lat), Math.max(b[2], p.lng), Math.max(b[3], p.lat)], [180, 90, -180, -90]), fitBoundsOptions: { padding: 60, maxZoom: 14 } }
+    : START;
+  if (status !== 'ok') return;          // start() renders again once the places are here
+  mainMap = createMap($('main-map'), view, () => { mainMap = null; renderMap(); });
+  const map = await mainMap;
+  if (!map) return;
+  map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }));
+
+  map.on('load', () => {
+    map.addSource('places', { type: 'geojson', data: pinData(), cluster: true, clusterRadius: 45, clusterMaxZoom: 15 });
+    const circle = { 'circle-color': '#ea580c', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 };
+    const text = { 'text-font': ['Noto Sans Regular'], 'text-size': 13 };
+    // Places close together are drawn as one circle with a number.
+    map.addLayer({ id: 'groups', type: 'circle', source: 'places', filter: ['has', 'point_count'], paint: { ...circle, 'circle-color': '#6d28d9', 'circle-radius': 20 } });
+    map.addLayer({ id: 'group-count', type: 'symbol', source: 'places', filter: ['has', 'point_count'], layout: { ...text, 'text-field': ['get', 'point_count_abbreviated'], 'text-allow-overlap': true }, paint: { 'text-color': '#fff' } });
+    map.addLayer({ id: 'pins', type: 'circle', source: 'places', filter: ['!', ['has', 'point_count']], paint: { ...circle, 'circle-radius': 11 } });
+    map.addLayer({ id: 'pin-names', type: 'symbol', source: 'places', filter: ['!', ['has', 'point_count']], layout: { ...text, 'text-field': ['get', 'name'], 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 9 }, paint: { 'text-color': '#1e1b4b', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+
+    map.on('click', 'pins', e => { location.hash = '#/place/' + encodeURIComponent(e.features[0].properties.id); });
+    map.on('click', 'groups', async e => {
+      const group = e.features[0];
+      const zoom = await map.getSource('places').getClusterExpansionZoom(group.properties.cluster_id);
+      map.easeTo({ center: group.geometry.coordinates, zoom });
+    });
+    for (const layer of ['pins', 'groups']) {
+      map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
+    }
+  });
+  focusMap();
+}
+
+async function focusMap() {
+  const p = mapFocus;
+  const map = await mainMap;
+  if (map && p && hasPin(p)) map.jumpTo({ center: [p.lng, p.lat], zoom: 16 });
+}
+
+/* ----- Choosing a spot: used in the Share form and on the "Add to map" page ----- */
+function createPicker(holder) {
+  let map = null, marker = null;
+  const picker = { pin: null, open, reset };
+
+  function place(lng, lat, move) {
+    picker.pin = { lat, lng };
+    if (!marker) {
+      marker = new maplibregl.Marker({ color: '#ea580c', draggable: true });
+      marker.on('dragend', () => { const at = marker.getLngLat().wrap(); picker.pin = { lat: at.lat, lng: at.lng }; });
+    }
+    marker.setLngLat([lng, lat]).addTo(map);
+    holder.querySelector('.pin-status').textContent = 'Pin added. Drag it or tap somewhere else to move it.';
+    if (move) map.jumpTo({ center: [lng, lat], zoom: 16 });
+  }
+
+  function reset() {
+    map?.remove();
+    map = marker = picker.pin = null;
+    holder.innerHTML = '';
+  }
+
+  async function open(start) {
+    reset();
+    holder.innerHTML = `
+      <p class="pin-status">Zoom in and tap the exact spot. Please do not pin private homes.</p>
+      <button type="button" class="btn ghost">I am there now</button>
+      <div class="map-box small"></div>`;
+    const view = start ? { center: [start.lng, start.lat], zoom: 15 } : here ? { center: [here.lng, here.lat], zoom: 13 } : START;
+    const made = await createMap(holder.querySelector('.map-box'), view, () => open(start));
+    if (!holder.contains(made?.getContainer() ?? null)) { made?.remove(); return; }   // closed while loading
+    map = made;
+    map.on('click', e => { const at = e.lngLat.wrap(); place(at.lng, at.lat); });
+    if (start) place(start.lng, start.lat);
+    holder.querySelector('.btn').onclick = async e => {
+      e.target.disabled = true;
+      try { const at = await locate(); if (map) place(at.lng, at.lat, true); } catch (err) { showToast(err.message); }
+      e.target.disabled = false;
+    };
+  }
+  return picker;
+}
+
+const formPicker = createPicker($('form-picker'));
+$('pin-open').addEventListener('click', () => { $('pin-open').hidden = true; formPicker.open(); });
+function resetFormPicker() { formPicker.reset(); $('pin-open').hidden = false; }
+
+const pagePicker = createPicker($('pin-picker'));
+let pinPlace = null;
+function renderPin() {
+  $('pin-title').textContent = `${hasPin(pinPlace) ? 'Move the pin for' : 'Add to map:'} ${pinPlace.name}`;
+  pagePicker.open(hasPin(pinPlace) ? pinPlace : null);
+}
+// Going back (not forward) to the place keeps the Back button working as expected.
+let pinFromPlace = false;
+const backToPlace = () => pinFromPlace ? history.back() : location.replace('#/place/' + encodeURIComponent(pinPlace.id));
+$('pin-cancel').addEventListener('click', backToPlace);
+$('pin-save').addEventListener('click', async e => {
+  if (!pagePicker.pin) return showToast('Tap the map to add a pin first.');
+  e.target.disabled = true;
+  try {
+    const { place } = await api('/places/pin', 'POST', { placeId: pinPlace.id, ...pagePicker.pin });
+    Object.assign(getPlace(place.id), place);
+    showToast('Saved. It is on the map now');
+    backToPlace();
+  } catch (err) { showToast(err.message); }
+  e.target.disabled = false;
 });
 
 /* ----- Reporting a post ----- */
@@ -797,10 +1060,14 @@ async function renderQueue() {
   panel.innerHTML = `
     <h3>Review queue</h3>
     ${q.waiting.length ? q.waiting.map(p => post(p,
-        act('keep', p.id, p.hidden ? 'Show again' : 'Keep') + act('remove', p.id, 'Remove') +
+        act(p.hidden ? 'restore' : 'keep', p.id, p.hidden ? 'Put back on site' : 'Keep on site') + act('remove', p.id, 'Remove') +
         (p.hasAccount ? act('block', p.id, 'Remove and block person', 'ghost danger') : ''))).join('')
       : '<p class="muted">Nothing to check. Reported posts appear here.</p>'}
-    ${q.removed.length ? `<h3 style="margin-top:24px">Removed posts</h3>${q.removed.map(p => post(p, act('keep', p.id, 'Show again'))).join('')}` : ''}
+    ${q.removed.length ? `
+      <details class="removed">
+        <summary>Removed posts (${q.removed.length}): visitors cannot see these</summary>
+        ${q.removed.map(p => post(p, act('restore', p.id, 'Put back on site'))).join('')}
+      </details>` : ''}
     ${q.blocked.length ? `<h3 style="margin-top:24px">Blocked people</h3>${q.blocked.map(b => `
       <div class="review"><div class="review-head"><strong>${esc(b.name)}</strong></div>
         <div class="place-actions">${act('unblock', b.id, 'Unblock')}</div></div>`).join('')}` : ''}`;
@@ -809,15 +1076,23 @@ async function renderQueue() {
 async function sendDecision(button) {
   const { decide, id } = button.dataset;
   if (decide === 'block' && !confirm('Block this person? All their posts will be hidden and they cannot post again. You can undo this later.')) return;
-  if (decide === 'remove' && !confirm('Remove this post? Visitors will no longer see it. You can undo this from your Account page.')) return;
+  if (decide === 'remove' && !confirm('Remove this post? Visitors will no longer see it. You can undo this on your Account page, under Removed posts.')) return;
+  if (decide === 'restore' && !confirm('Put this post back on the site? Everyone will be able to see it again.')) return;
   button.disabled = true;
   try {
-    await api('/admin/decide', 'POST', { action: decide, id });
+    // "restore" and "keep" are the same to the server: show the post, clear its reports.
+    await api('/admin/decide', 'POST', { action: decide === 'restore' ? 'keep' : decide, id });
     await Promise.all([loadData(), loadMe()]);
     const openId = location.hash.startsWith('#/place/') && decodeURIComponent(location.hash.split('/')[2]);
     render[section]();
     if (openId) { if (getPlace(openId)) renderPlace(getPlace(openId)); else closePlace(); }
-    showToast('Done');
+    showToast({
+      keep: 'Kept. Visitors can see it',
+      restore: 'Back on the site. Visitors can see it',
+      remove: 'Removed. Visitors can no longer see it',
+      block: 'Person blocked and their posts hidden',
+      unblock: 'Person unblocked'
+    }[decide]);
   } catch (err) { button.disabled = false; showToast(err.message); }
 }
 
@@ -879,6 +1154,7 @@ function signedOut(message) {
   waiting = 0;
   showWaiting();
   $('admin-panel').innerHTML = '';
+  resetFormPicker();
   $('share-form').reset();     // do not leave a draft or name for the next person
   setStars(0);
   render[section]();
@@ -922,6 +1198,7 @@ function updateMatch() {
   const p = findPlace($('f-name').value, $('f-area').value);
   $('match-hint').hidden = !p;
   $('category-group').hidden = !!p;   // an existing place already has a category
+  $('pin-group').hidden = !!p && hasPin(p);
   if (p) $('match-hint').textContent = `Already on LocalX. Your experience will be added to ${p.name}.`;
 }
 $('f-area').addEventListener('input', updateMatch);
@@ -953,9 +1230,12 @@ $('share-form').addEventListener('submit', async e => {
     const place = await addExperience({
       name: val('f-name'), area: val('f-area'),
       category: findPlace(val('f-name'), val('f-area'))?.category || $('f-cat').value,
+      ...(formPicker.pin && !$('pin-group').hidden ? formPicker.pin : {}),
       stars, text: val('f-text'), tip: val('f-tip'), photo, author: val('f-author')
     });
     $('share-form').reset();
+    $('f-author').value = me?.name || '';   // ready for the next review
+    resetFormPicker();
     setStars(0);
     showToast('Experience shared');
     if (status !== 'ok') await loadData();
@@ -974,7 +1254,7 @@ async function start() {
   if (!section) route(); else render[section]();   // show the page right away
   await loading;
   render[section]();
-  if (location.hash.startsWith('#/place/') || location.hash.startsWith('#/share/')) route();
+  if (/^#\/(place|share|map|pin)\/./.test(location.hash)) route();
 }
 setStars(0);
 start();

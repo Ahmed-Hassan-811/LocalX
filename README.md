@@ -29,6 +29,8 @@ Pushing to `main` deploys automatically. Cloudflare Worker name: `localx`. Build
 - An **experience** is one person's review of a place: stars, story, tip, photo.
 - One place has many experiences. A post about a place with the same name and area joins that place.
 - Ratings are calculated from the experiences and never stored.
+- A place can have a map pin. Anyone signed in can add a missing one; only the admin can move it.
+- The map uses MapLibre and OpenFreeMap. Both are free and need no key.
 - Saved hearts stay in the visitor's own browser.
 - Anyone can read. Posting needs Google sign-in, with one review per person per place.
 - People can delete their own posts, or their whole account, from any device.
@@ -38,8 +40,9 @@ Pushing to `main` deploys automatically. Cloudflare Worker name: `localx`. Build
 - **Step 1 (done):** front end
 - **Step 2 (done):** shared database, hosted on Cloudflare
 - **Step 3 (done):** Google sign-in
-- **Step 4 (this version):** report button, review queue, blocking, privacy and terms pages
-- **Step 5 (next):** photo upload
+- **Step 4 (done):** report button, review queue, blocking, privacy and terms pages
+- **Step 5 (this version):** real map, pins, nearest first
+- **Later:** photo upload
 
 ## Before going public
 
