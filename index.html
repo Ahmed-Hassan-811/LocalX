@@ -3,8 +3,9 @@
   LocalX - people share experiences of real places so others can find them.
   Owner: Dev.811 (Ahmed Hassan)
 
-  STEP 1: front end only. Data is saved in this browser (localStorage).
-  STEP 2 will replace ONLY the "DATA LAYER" block with calls to a Cloudflare Worker.
+  Places and experiences live in a shared database, reached through the
+  localx-api Worker (see API_URL below). This browser only keeps the saved
+  hearts and a private key that lets it delete its own posts.
 
   How the data fits together:
     place       = somewhere you can go (name, area, category)
@@ -106,7 +107,6 @@
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
     .badge { background: var(--accent-teal); color: #04211d; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; }
-    .sample-tag { border: 1px solid var(--text-muted); color: var(--text-muted); padding: 1px 7px; border-radius: 8px; font-size: 11px; }
     .gold { color: var(--star); }
     .muted { color: var(--text-muted); }
     .empty { grid-column: 1 / -1; color: var(--text-muted); line-height: 1.6; }
@@ -130,19 +130,6 @@
     .filter-btn { padding: 8px 20px; background: var(--card-bg); color: var(--text-main); border: none; border-radius: 20px; white-space: nowrap; font-size: 14px; }
     .filter-btn.active { background: var(--accent-purple); font-weight: bold; }
 
-    /* ===== MAP (preview only - the real map is a later step) ===== */
-    .map-note { margin-bottom: 15px; line-height: 1.5; color: var(--text-muted); }
-    .map-container {
-      position: relative; width: 100%; height: 60vh; min-height: 400px; overflow: hidden;
-      border-radius: var(--radius-lg); background: var(--card-bg) radial-gradient(var(--line) 2px, transparent 2px) 0 0 / 20px 20px;
-    }
-    .map-pin {
-      position: absolute; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
-      background: var(--accent-orange); color: white; text-decoration: none;
-      border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 5px 10px rgba(0, 0, 0, 0.5);
-    }
-    .map-pin i { transform: rotate(45deg); font-size: 13px; }
-
     /* ===== FORM ===== */
     .form-card { max-width: 600px; margin: 0 auto; padding: 25px; background: var(--card-bg); border-radius: var(--radius-lg); }
     .form-group { margin-bottom: 18px; }
@@ -151,6 +138,7 @@
     .form-hint { margin-top: 6px; font-size: 13px; color: var(--accent-teal); }
     .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 18px; border: none; border-radius: var(--radius-md); background: var(--accent-purple); color: white; font: 700 15px 'Nunito', sans-serif; text-decoration: none; }
     .btn.ghost { background: transparent; border: 1px solid var(--line); }
+    .btn:disabled { opacity: 0.6; cursor: default; }
     .btn.wide { width: 100%; padding: 15px; font-size: 16px; }
     .star-input { display: flex; gap: 2px; }
     .star-input button { background: none; border: none; color: #55657d; font-size: 26px; padding: 6px; }
@@ -215,7 +203,6 @@
     <a class="nav-item" href="#/home"><i class="fa-solid fa-house"></i><span>Home</span></a>
     <a class="nav-item" href="#/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
     <a class="nav-item" href="#/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
-    <a class="nav-item" href="#/map"><i class="fa-solid fa-map-location-dot"></i><span>Map</span></a>
     <a class="nav-item" href="#/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
   </nav>
 
@@ -282,12 +269,6 @@
       </form>
     </section>
 
-    <section id="map" class="section">
-      <h2 class="section-title">Map</h2>
-      <p class="map-note">Preview with sample pins only. To find a real place, open it and tap "Directions".</p>
-      <div class="map-container" id="map-area"></div>
-    </section>
-
     <section id="saved" class="section">
       <h2 class="section-title">Saved places</h2>
       <div id="saved-list" class="card-grid"></div>
@@ -315,80 +296,83 @@ const CATEGORIES = {           // name -> icon used when a place has no photo
 };
 
 /* ======================================================================
-   SAMPLE DATA - invented, and labelled "Sample" on screen.
-   Empty both lists before the site goes public.
+   DATA LAYER - the only code that talks to the server or to storage.
    ====================================================================== */
-const unsplash = id => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=800&q=80`;
-const SAMPLES = {
-  places: [
-    { id: 's1', name: 'Midnight Street Food Lane', area: 'Downtown Market', category: 'Food', photo: unsplash('photo-1555939594-58d7cb561ad1'), sample: true, mapX: 20, mapY: 30 },
-    { id: 's2', name: 'Sunset Peak Trail', area: 'West Ridge Trails', category: 'Adventure', photo: unsplash('photo-1551632811-561732d1e306'), sample: true, mapX: 70, mapY: 20 },
-    { id: 's3', name: 'Old Town Pottery Studio', area: 'Artisan Quarter', category: 'Workshops', photo: unsplash('photo-1610701596007-11502861dcfa'), sample: true, mapX: 40, mapY: 60 },
-    { id: 's4', name: 'Open-Air Amphitheatre', area: 'City Park', category: 'Events', photo: unsplash('photo-1459749411175-04bf5292ceea'), sample: true, mapX: 80, mapY: 80 }
-  ],
-  experiences: [
-    { id: 'e1', placeId: 's1', stars: 5, text: 'Small stalls hidden in the alleys, everything cooked in front of you.', tip: 'Go hungry and carry cash.', author: 'Sample user', createdAt: 4, sample: true },
-    { id: 'e2', placeId: 's1', stars: 4, text: 'Great food, but very crowded after ten.', author: 'Sample user', createdAt: 3, sample: true },
-    { id: 'e3', placeId: 's2', stars: 5, text: 'A steady climb, and the view at sunset is worth it.', tip: 'Bring a torch for the walk down.', author: 'Sample user', createdAt: 2, sample: true },
-    { id: 'e4', placeId: 's3', stars: 4, text: 'Patient teachers, and you take home what you make.', author: 'Sample user', createdAt: 1, sample: true },
-    { id: 'e5', placeId: 's4', stars: 4, text: 'Local bands all evening with plenty of space to sit.', author: 'Sample user', createdAt: 0, sample: true }
-  ]
+const API_URL = 'https://localx-api.dev811.workers.dev';   // no slash at the end
+
+const db = { places: [], experiences: [] };   // filled by loadData()
+let status = 'loading';                       // 'loading' | 'ok' | 'error'
+
+// Small per-browser storage. Never throws, even when storage is blocked.
+const local = {
+  get(key, fallback) { try { return JSON.parse(localStorage.getItem('localx.' + key)) ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('localx.' + key, JSON.stringify(value)); } catch { /* blocked or full */ } }
 };
+const list = v => Array.isArray(v) ? v : [];
+let saved = list(local.get('saved', []));     // ids of places with a heart
+let mine = list(local.get('mine', []));       // ids of experiences posted from this browser
 
-/* ======================================================================
-   DATA LAYER - the only code that touches storage.
-   In step 2 these functions become fetch() calls to the Worker.
-   ====================================================================== */
-const STORE_KEY = 'localx.v2';
-let db = loadDb();
+// Random private key. It proves to the server that this browser wrote a post.
+let deviceKey = local.get('key', '');
+if (!/^[\w-]{32,64}$/.test(deviceKey)) {
+  deviceKey = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  local.set('key', deviceKey);
+}
 
-function loadDb() {
+// Calls the Worker. Throws an Error whose message can be shown to the user.
+async function api(path, method = 'GET', body) {
+  let res;
   try {
-    const d = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (d && Array.isArray(d.places) && Array.isArray(d.experiences) && Array.isArray(d.saved)) return d;
-  } catch { /* blocked or damaged storage: fall back to the samples */ }
-  return { ...structuredClone(SAMPLES), saved: [] };
+    res = await fetch(API_URL + path, {
+      method,
+      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-Device-Key': deviceKey },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch { throw new Error('Could not reach LocalX. Check your connection and try again.'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'LocalX is having a problem. Please try again.');
+  return data;
 }
 
-// Returns false when the browser refuses to save (storage full or blocked).
-function persist() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; }
-  catch { return false; }
+async function loadData() {
+  status = 'loading';
+  try {
+    const data = await api('/data');
+    db.places = data.places;
+    db.experiences = data.experiences;
+    status = 'ok';
+  } catch { status = 'error'; }
 }
 
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const norm = s => s.toLowerCase().trim().replace(/\s+/g, ' ');
+const norm = s => s.toLowerCase().trim().replace(/\s+/g, ' ');   // same rule as the Worker
 const getPlace = id => db.places.find(p => p.id === id);
 const experiencesOf = id => db.experiences.filter(e => e.placeId === id).sort((a, b) => b.createdAt - a.createdAt);
 const findPlace = (name, area) => db.places.find(p => norm(p.name) === norm(name) && norm(p.area) === norm(area));
 
-// Adds an experience. Reuses the place if it already exists, so reviews stay together.
-function addExperience({ name, area, category, ...exp }) {
-  let place = findPlace(name, area);
-  if (!place) {
-    place = { id: newId(), name, area, category };
-    db.places.push(place);
-  }
-  db.experiences.push({ id: newId(), placeId: place.id, createdAt: Date.now(), mine: true, ...exp });
-  return { place, stored: persist() };
+// The server decides whether the place is new or already exists.
+async function addExperience(input) {
+  const { place, experience } = await api('/experiences', 'POST', input);
+  mine.push(experience.id);
+  local.set('mine', mine);
+  if (!getPlace(place.id)) db.places.push(place);
+  db.experiences.push(experience);
+  return place;
 }
 
-// Deletes your own experience. A place with no experiences left is removed too.
-function deleteExperience(id) {
-  const exp = db.experiences.find(e => e.id === id && e.mine);
-  if (!exp) return;
-  db.experiences = db.experiences.filter(e => e !== exp);
-  if (!experiencesOf(exp.placeId).length) {
-    db.places = db.places.filter(p => p.id !== exp.placeId);
-    db.saved = db.saved.filter(s => s !== exp.placeId);
-  }
-  persist();
+async function deleteExperience(id) {
+  await api('/experiences/' + encodeURIComponent(id), 'DELETE');
+  const { placeId } = db.experiences.find(e => e.id === id);
+  db.experiences = db.experiences.filter(e => e.id !== id);
+  mine = mine.filter(m => m !== id);
+  local.set('mine', mine);
+  if (!experiencesOf(placeId).length) db.places = db.places.filter(p => p.id !== placeId);
 }
 
 function toggleSaved(id) {
-  const on = !db.saved.includes(id);
-  db.saved = on ? [...db.saved, id] : db.saved.filter(s => s !== id);
-  persist();
+  const on = !saved.includes(id);
+  saved = on ? [...saved, id] : saved.filter(s => s !== id);
+  local.set('saved', saved);
   return on;
 }
 
@@ -423,7 +407,7 @@ const ratingHTML = id => {
   return `<span><span class="gold" aria-hidden="true">★</span> ${avg.toFixed(1)} <span class="muted">(${count})</span></span>`;
 };
 const starsHTML = n => `<span class="gold" role="img" aria-label="${n} out of 5 stars">${'★'.repeat(n)}</span>`;
-const coverOf = p => p.photo || experiencesOf(p.id).map(e => e.photo).find(Boolean) || '';
+const coverOf = p => experiencesOf(p.id).map(e => e.photo).find(Boolean) || '';
 const photoHTML = (url, icon, cls, alt) => `<div class="photo ${cls}"><i class="fa-solid ${icon}"></i>${url ? `<img src="${esc(safePhoto(url))}" alt="${esc(alt)}" loading="lazy">` : ''}</div>`;
 const iconOf = p => CATEGORIES[p.category] || 'fa-location-dot';
 // A plain Google Maps search link: free, and needs no API key.
@@ -441,7 +425,7 @@ function showToast(msg) {
    RENDERING
    ====================================================================== */
 function saveBtnHTML(p) {
-  const on = db.saved.includes(p.id);
+  const on = saved.includes(p.id);
   return `<button class="save-btn ${on ? 'saved' : ''}" data-save="${esc(p.id)}" aria-pressed="${on}" aria-label="Save ${esc(p.name)}">♥</button>`;
 }
 
@@ -453,7 +437,7 @@ function cardHTML(p) {
       ${saveBtnHTML(p)}
       <div class="card-content">
         <div class="card-meta">
-          <span><span class="badge">${esc(p.category)}</span> ${p.sample ? '<span class="sample-tag">Sample</span>' : ''}</span>
+          <span class="badge">${esc(p.category)}</span>
           ${ratingHTML(p.id)}
         </div>
         <h3 class="card-title"><a href="#/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>
@@ -464,6 +448,8 @@ function cardHTML(p) {
 }
 
 const fill = (id, places, emptyHTML) => {
+  if (status === 'loading') emptyHTML = 'Loading places...';
+  if (status === 'error') emptyHTML = 'Could not load places. <button class="btn ghost" data-retry>Try again</button>';
   $(id).innerHTML = places.length ? places.map(cardHTML).join('') : `<p class="empty">${emptyHTML}</p>`;
 };
 const latestTime = p => experiencesOf(p.id)[0]?.createdAt ?? 0;
@@ -491,12 +477,7 @@ const render = {
   },
 
   saved() {
-    fill('saved-list', db.places.filter(p => db.saved.includes(p.id)), 'No saved places yet. Tap the heart on a place to keep it here.');
-  },
-
-  map() {
-    $('map-area').innerHTML = db.places.filter(p => p.mapX).map(p =>
-      `<a class="map-pin" href="#/place/${encodeURIComponent(p.id)}" aria-label="${esc(p.name)}" style="left:${Number(p.mapX)}%;top:${Number(p.mapY)}%"><i class="fa-solid ${iconOf(p)}"></i></a>`).join('');
+    fill('saved-list', db.places.filter(p => saved.includes(p.id)), 'No saved places yet. Tap the heart on a place to keep it here.');
   },
 
   share() {
@@ -509,7 +490,7 @@ function renderPlace(p) {
   const list = experiencesOf(p.id);
   $('modal-body').innerHTML = `
     ${photoHTML(coverOf(p), iconOf(p), 'place-photo', p.name)}
-    <span class="badge">${esc(p.category)}</span> ${p.sample ? '<span class="sample-tag">Sample</span>' : ''}
+    <span class="badge">${esc(p.category)}</span>
     <h2 class="place-title">${esc(p.name)}</h2>
     <p class="card-area" style="font-size:15px"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}</p>
     <p>${ratingHTML(p.id)}</p>
@@ -524,8 +505,8 @@ function renderPlace(p) {
         <div class="review-head">
           ${starsHTML(e.stars)}
           <strong>${esc(e.author || 'Anonymous')}</strong>
-          ${e.sample ? '<span class="sample-tag">Sample</span>' : `<span class="muted">${new Date(e.createdAt).toLocaleDateString()}</span>`}
-          ${e.mine ? `<button class="delete-btn" data-delete="${esc(e.id)}">Delete</button>` : ''}
+          <span class="muted">${new Date(e.createdAt).toLocaleDateString()}</span>
+          ${mine.includes(e.id) ? `<button class="delete-btn" data-delete="${esc(e.id)}">Delete</button>` : ''}
         </div>
         <p class="review-text">${esc(e.text)}</p>
         ${e.tip ? `<p class="review-tip"><i class="fa-solid fa-lightbulb"></i> ${esc(e.tip)}</p>` : ''}
@@ -535,10 +516,11 @@ function renderPlace(p) {
 
 /* ======================================================================
    ROUTER - the address bar decides what is on screen:
-     #/home  #/explore  #/map  #/saved  #/share  #/share/<placeId>  #/place/<placeId>
+     #/home  #/explore  #/saved  #/share  #/share/<placeId>  #/place/<placeId>
    ====================================================================== */
 let section = '';          // section currently showing
 let openedInside = false;  // true when the place was opened from within the site
+let cameFromLink = false;  // true when the visitor arrived straight on a place link
 let returnFocus = null;    // link to focus again after the place sheet closes
 
 function route() {
@@ -547,8 +529,10 @@ function route() {
   try { id = decodeURIComponent(rawId); } catch { /* badly formed link: treated as not found */ }
 
   if (page === 'place') {
-    openedInside = section !== '';
-    if (!section) showSection('home');       // arrived from a shared link
+    if (!section) { cameFromLink = true; showSection('home'); }
+    if (status !== 'ok') return;             // start() calls route() again after loading
+    openedInside = !cameFromLink;
+    cameFromLink = false;
     const p = getPlace(id);
     if (!p) { showToast('That place was not found.'); location.replace('#/home'); return; }
     returnFocus = document.activeElement;
@@ -560,6 +544,7 @@ function route() {
     return;
   }
 
+  cameFromLink = false;
   const wasOpen = $('place-modal').classList.contains('active');
   $('place-modal').classList.remove('active');
   document.title = 'LocalX - find places through real experiences';
@@ -611,12 +596,16 @@ document.addEventListener('click', async e => {
   if (del) {
     if (!confirm('Delete your experience? This cannot be undone.')) return;
     const placeId = db.experiences.find(x => x.id === del.dataset.delete)?.placeId;
-    deleteExperience(del.dataset.delete);
+    del.disabled = true;
+    try { await deleteExperience(del.dataset.delete); }
+    catch (err) { del.disabled = false; showToast(err.message); return; }
     render[section]();
     if (getPlace(placeId)) renderPlace(getPlace(placeId)); else closePlace();
     showToast('Deleted');
     return;
   }
+
+  if (e.target.closest('[data-retry]')) { start(); return; }
 
   const link = e.target.closest('[data-link]');
   if (link) {
@@ -690,7 +679,7 @@ function prefill(p) {
   updateMatch();
 }
 
-$('share-form').addEventListener('submit', e => {
+$('share-form').addEventListener('submit', async e => {
   e.preventDefault();
   const val = id => $(id).value.trim();
   if (!val('f-name') || !val('f-area') || !val('f-text')) return showToast('Please fill in the place, area and your experience.');
@@ -698,19 +687,38 @@ $('share-form').addEventListener('submit', e => {
   const photo = safePhoto(val('f-photo'));
   if (val('f-photo') && !photo) return showToast('The photo link must start with https://');
 
-  const { place, stored } = addExperience({
-    name: val('f-name'), area: val('f-area'), category: $('f-cat').value,
-    stars, text: val('f-text'), tip: val('f-tip'), photo, author: val('f-author')
-  });
-  e.target.reset();
-  setStars(0);
-  showToast(stored ? 'Experience shared' : 'Posted, but this browser could not save it.');
-  location.hash = '#/place/' + encodeURIComponent(place.id);
+  const button = e.submitter || $('share-form').querySelector('[type=submit]');
+  button.disabled = true;               // stops a double tap from posting twice
+  button.textContent = 'Sharing...';
+  try {
+    const place = await addExperience({
+      name: val('f-name'), area: val('f-area'),
+      category: findPlace(val('f-name'), val('f-area'))?.category || $('f-cat').value,
+      stars, text: val('f-text'), tip: val('f-tip'), photo, author: val('f-author')
+    });
+    $('share-form').reset();
+    setStars(0);
+    showToast('Experience shared');
+    if (status !== 'ok') await loadData();
+    location.hash = '#/place/' + encodeURIComponent(place.id);
+  } catch (err) {
+    showToast(err.message);             // the form keeps what was typed
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Share experience';
+  }
 });
 
 /* ----- Start ----- */
+async function start() {
+  const loading = loadData();
+  if (!section) route(); else render[section]();   // show the page right away
+  await loading;
+  render[section]();
+  if (location.hash.startsWith('#/place/') || location.hash.startsWith('#/share/')) route();
+}
 setStars(0);
-route();
+start();
 </script>
 </body>
 </html>
