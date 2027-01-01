@@ -1,0 +1,8 @@
+# Extra headers Cloudflare sends with every page.
+# X-Robots-Tag keeps LocalX out of Google until launch. REMOVE THAT LINE at launch.
+/*
+  X-Robots-Tag: noindex
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), payment=()

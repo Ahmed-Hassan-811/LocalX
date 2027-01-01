@@ -1,0 +1,12 @@
+# Deploy settings for the LocalX website.
+# Cloudflare reads this file each time you push to GitHub.
+
+name = "localx"                     # gives https://localx.dev811.workers.dev
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# There is no server code here, only files. Everything inside "public" goes
+# online. Files outside it (like README.md) do not.
+[assets]
+directory = "./public"
+not_found_handling = "single-page-application"   # unknown addresses open the site
