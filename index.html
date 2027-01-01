@@ -1,24 +1,42 @@
 <!DOCTYPE html>
+<!--
+  LocalX - people share experiences of real places so others can find them.
+  Owner: Dev.811 (Ahmed Hassan)
+
+  STEP 1: front end only. Data is saved in this browser (localStorage).
+  STEP 2 will replace ONLY the "DATA LAYER" block with calls to a Cloudflare Worker.
+
+  How the data fits together:
+    place       = somewhere you can go (name, area, category)
+    experience  = one person's review of a place (stars, story, tip, photo)
+    One place has many experiences. A place's rating is always CALCULATED
+    from its experiences and never stored, so it cannot drift.
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Local Experience Discovery</title>
-  
+  <!-- Pinch-zoom is allowed on purpose (accessibility). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Find great local places through real people's experiences.">
+  <meta name="theme-color" content="#0f172a">
+  <title>LocalX - find places through real experiences</title>
+
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Roboto:wght@400;500&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
-  
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
   <style>
-    /* --- CSS VARIABLES & THEME --- */
+    /* ===== THEME ===== */
     :root {
       --bg-dark: #0f172a;
       --card-bg: #1e293b;
+      --line: #334155;
       --accent-orange: #f97316;
       --accent-teal: #14b8a6;
-      --accent-purple: #8b5cf6;
+      --accent-purple: #7c3aed;
+      --link-purple: #b7a3fb;   /* lighter purple: readable as text on dark cards */
+      --star: #fbbf24;
       --text-main: #f8fafc;
-      --text-muted: #94a3b8;
+      --text-muted: #a3b1c6;
       --nav-bg: #0b1120;
       --radius-lg: 20px;
       --radius-md: 15px;
@@ -26,246 +44,164 @@
     }
 
     * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
 
-    body {
-      background-color: var(--bg-dark);
-      color: var(--text-main);
-      font-family: 'Roboto', sans-serif;
-      overflow: hidden; /* Prevent body scroll, handle inside main-wrapper */
-    }
+    body { background: var(--bg-dark); color: var(--text-main); font-family: 'Roboto', sans-serif; overflow: hidden; }
+    h1, h2, h3, h4 { font-family: 'Poppins', sans-serif; }
+    button, input, select, textarea { font-family: 'Nunito', sans-serif; font-size: 16px; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid var(--accent-teal); outline-offset: 2px; }
 
-    h1, h2, h3 { font-family: 'Poppins', sans-serif; }
-    button, input, select, textarea { font-family: 'Nunito', sans-serif; }
+    /* ===== LAYOUT ===== */
+    #app-container { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+    .main-wrapper { flex: 1; min-width: 0; overflow-y: auto; padding-bottom: 90px; }
 
-    /* --- LAYOUT WRAPPERS --- */
-    #app-container {
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      width: 100%;
-    }
-
-    /* --- NAVIGATION BAR (Mobile First: Bottom) --- */
+    /* ===== NAVIGATION (bottom bar on phones, sidebar on desktop) ===== */
     .nav-bar {
-      position: fixed;
-      bottom: 0; left: 0; width: 100%;
-      background: var(--nav-bg);
-      display: flex;
-      justify-content: space-around;
-      align-items: center;
-      padding: 15px 10px 20px;
-      border-top: 1px solid #1e293b;
-      z-index: 40;
+      position: fixed; bottom: 0; left: 0; width: 100%; z-index: 40;
+      display: flex; justify-content: space-around; align-items: center;
+      padding: 12px 6px calc(14px + env(safe-area-inset-bottom));
+      background: var(--nav-bg); border-top: 1px solid var(--card-bg);
     }
-
-    .nav-brand { display: none; } /* Hidden on mobile */
-
+    .nav-brand { display: none; }
     .nav-item {
-      display: flex; flex-direction: column; align-items: center;
-      color: var(--text-muted); cursor: pointer; font-size: 12px; gap: 5px; transition: 0.2s;
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+      color: var(--text-muted); font-size: 12px; text-decoration: none; padding: 2px 8px; transition: 0.2s;
     }
     .nav-item i { font-size: 20px; }
-    .nav-item.active { color: var(--accent-teal); transform: translateY(-3px); }
+    .nav-item.active { color: var(--accent-teal); }
 
-    /* --- MAIN CONTENT AREA --- */
-    .main-wrapper {
-      flex: 1;
-      height: 100vh;
-      overflow-y: auto;
-      padding-bottom: 80px; /* Space for bottom nav on mobile */
-      position: relative;
-    }
-
-    /* --- TOP BAR & SEARCH --- */
-    .top-bar {
-      padding: 20px;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(10px);
-      z-index: 10;
-      position: sticky;
-      top: 0;
-    }
+    /* ===== SEARCH ===== */
+    .top-bar { position: sticky; top: 0; z-index: 10; padding: 20px; background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(10px); }
     .search-box {
-      background: var(--card-bg);
-      border-radius: var(--radius-md);
-      display: flex; align-items: center; padding: 12px 15px; gap: 10px;
-      max-width: 600px; margin: 0 auto;
+      display: flex; align-items: center; gap: 10px; max-width: 600px; margin: 0 auto;
+      padding: 12px 15px; background: var(--card-bg); border-radius: var(--radius-md);
     }
-    .search-box input {
-      background: none; border: none; color: white; width: 100%; outline: none; font-size: 16px;
-    }
+    .search-box:focus-within { box-shadow: 0 0 0 2px var(--accent-teal); }
+    .search-box input { width: 100%; background: none; border: none; outline: none; color: white; }
 
-    /* --- SECTIONS --- */
-    .section {
-      display: none;
-      padding: 0 20px 40px 20px;
-      max-width: 1200px;
-      margin: 0 auto;
-      animation: fadeIn 0.3s ease-out forwards;
-    }
-    .section.active { display: block; }
+    /* ===== SECTIONS & CARDS ===== */
+    .section { display: none; max-width: 1200px; margin: 0 auto; padding: 0 20px 40px; }
+    .section.active { display: block; animation: fadeIn 0.3s ease-out; }
     .section-title { margin: 20px 0 15px; font-size: 24px; }
+    .section-title.spaced { margin-top: 40px; }
+    .card-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
 
-    /* --- GRID SYSTEM FOR CARDS --- */
-    .card-grid {
-      display: grid;
-      grid-template-columns: 1fr; /* Mobile single column */
-      gap: 20px;
-    }
-
-    /* --- CARDS --- */
     .card {
-      background: var(--card-bg);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      box-shadow: var(--shadow);
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-      cursor: pointer;
-      position: relative;
-      display: flex; flex-direction: column;
+      position: relative; display: flex; flex-direction: column; overflow: hidden;
+      background: var(--card-bg); border-radius: var(--radius-lg); box-shadow: var(--shadow);
+      transition: transform 0.2s ease;
     }
-    .card:hover { transform: translateY(-5px); box-shadow: 0 15px 30px -5px rgba(0,0,0,0.6); }
-    .card-img { width: 100%; height: 200px; object-fit: cover; }
-    .card-content { padding: 15px; flex: 1; display: flex; flex-direction: column; }
-    .card-title { font-size: 18px; margin-bottom: 5px; }
-    .card-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;}
-    .card-desc { font-size: 14px; color: var(--text-muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: 1; margin-top: 5px; }
-    .badge { background: var(--accent-teal); color: #000; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; }
-    
+    .card:hover { transform: translateY(-4px); }
+    .card-photo { height: 200px; }
+    .card-content { flex: 1; padding: 15px; }
+    .card-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 14px; }
+    .card-title { font-size: 18px; margin-bottom: 5px; overflow-wrap: anywhere; }
+    /* The title link stretches over the whole card, so the card is one real link. */
+    .card-title a { color: inherit; text-decoration: none; }
+    .card-title a::after { content: ''; position: absolute; inset: 0; }
+    .card-area { font-size: 13px; color: var(--link-purple); margin-bottom: 8px; overflow-wrap: anywhere; }
+    .card-quote {
+      font-size: 14px; line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .badge { background: var(--accent-teal); color: #04211d; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; }
+    .sample-tag { border: 1px solid var(--text-muted); color: var(--text-muted); padding: 1px 7px; border-radius: 8px; font-size: 11px; }
+    .gold { color: var(--star); }
+    .muted { color: var(--text-muted); }
+    .empty { grid-column: 1 / -1; color: var(--text-muted); line-height: 1.6; }
+    .empty a, .text-link { color: var(--accent-teal); }
+
+    /* Photo box: shows an icon when there is no photo, or when the photo fails to load. */
+    .photo { position: relative; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #24405a, #2d2a55); overflow: hidden; }
+    .photo > i { font-size: 44px; color: rgba(255, 255, 255, 0.35); }
+    .photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
     .save-btn {
-      position: absolute; top: 15px; right: 15px;
-      background: rgba(0,0,0,0.5); backdrop-filter: blur(5px);
-      width: 40px; height: 40px; border-radius: 50%;
+      position: absolute; top: 15px; right: 15px; z-index: 2; width: 42px; height: 42px;
       display: flex; align-items: center; justify-content: center;
-      color: white; border: none; cursor: pointer; transition: all 0.2s;
+      background: rgba(0, 0, 0, 0.6); color: white; border: none; border-radius: 50%; font-size: 22px; line-height: 1; transition: 0.2s;
     }
-    .save-btn:hover { background: rgba(0,0,0,0.8); transform: scale(1.1); }
     .save-btn.saved { color: var(--accent-orange); }
 
-    /* --- CATEGORY FILTERS --- */
-    .filter-scroll {
-      display: flex; gap: 10px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 15px; scrollbar-width: none;
-    }
+    /* ===== FILTERS ===== */
+    .filter-scroll { display: flex; gap: 10px; overflow-x: auto; padding: 4px 4px 10px; scrollbar-width: none; }
     .filter-scroll::-webkit-scrollbar { display: none; }
-    .filter-btn {
-      background: var(--card-bg); color: var(--text-main);
-      border: 1px solid transparent; padding: 8px 20px; border-radius: 20px;
-      white-space: nowrap; cursor: pointer; transition: 0.2s; font-size: 14px;
-    }
-    .filter-btn:hover { background: #334155; }
+    .filter-btn { padding: 8px 20px; background: var(--card-bg); color: var(--text-main); border: none; border-radius: 20px; white-space: nowrap; font-size: 14px; }
     .filter-btn.active { background: var(--accent-purple); font-weight: bold; }
 
-    /* --- MAP SECTION --- */
+    /* ===== MAP (preview only - the real map is a later step) ===== */
+    .map-note { margin-bottom: 15px; line-height: 1.5; color: var(--text-muted); }
     .map-container {
-      width: 100%; height: 60vh; min-height: 400px;
-      background: #1e293b; border-radius: var(--radius-lg);
-      position: relative; overflow: hidden; 
-      background-image: radial-gradient(#334155 2px, transparent 2px); background-size: 20px 20px;
+      position: relative; width: 100%; height: 60vh; min-height: 400px; overflow: hidden;
+      border-radius: var(--radius-lg); background: var(--card-bg) radial-gradient(var(--line) 2px, transparent 2px) 0 0 / 20px 20px;
     }
     .map-pin {
-      position: absolute; width: 30px; height: 30px; background: var(--accent-orange);
-      border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
-      display: flex; align-items: center; justify-content: center;
-      cursor: pointer; box-shadow: 0 5px 10px rgba(0,0,0,0.5); transition: 0.2s;
+      position: absolute; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+      background: var(--accent-orange); color: white; text-decoration: none;
+      border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 5px 10px rgba(0, 0, 0, 0.5);
     }
-    .map-pin:hover { transform: rotate(-45deg) scale(1.2); z-index: 10; }
+    .map-pin i { transform: rotate(45deg); font-size: 13px; }
 
-    /* --- FORMS & PROFILE --- */
+    /* ===== FORM ===== */
     .form-card { max-width: 600px; margin: 0 auto; padding: 25px; background: var(--card-bg); border-radius: var(--radius-lg); }
-    .form-group { margin-bottom: 15px; }
-    .form-group label { display: block; margin-bottom: 5px; font-size: 14px; color: var(--text-muted); }
-    .form-control { width: 100%; padding: 12px; background: var(--bg-dark); border: 1px solid #334155; border-radius: var(--radius-md); color: white; transition: 0.3s; }
-    .form-control:focus { border-color: var(--accent-purple); outline: none; }
-    .btn-submit { width: 100%; padding: 15px; background: var(--accent-purple); color: white; border: none; border-radius: var(--radius-md); font-weight: bold; font-size: 16px; cursor: pointer; margin-top: 10px; transition: 0.2s; }
-    .btn-submit:hover { background: #7c3aed; }
+    .form-group { margin-bottom: 18px; }
+    .form-group label, .form-group .label { display: block; margin-bottom: 6px; font-size: 14px; color: var(--text-muted); }
+    .form-control { width: 100%; padding: 12px; background: var(--bg-dark); color: white; border: 1px solid var(--line); border-radius: var(--radius-md); }
+    .form-hint { margin-top: 6px; font-size: 13px; color: var(--accent-teal); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 18px; border: none; border-radius: var(--radius-md); background: var(--accent-purple); color: white; font: 700 15px 'Nunito', sans-serif; text-decoration: none; }
+    .btn.ghost { background: transparent; border: 1px solid var(--line); }
+    .btn.wide { width: 100%; padding: 15px; font-size: 16px; }
+    .star-input { display: flex; gap: 2px; }
+    .star-input button { background: none; border: none; color: #55657d; font-size: 26px; padding: 6px; }
+    .star-input button.on { color: var(--star); }
 
-    /* --- MODAL (Mobile First: Bottom Sheet) --- */
-    .modal-overlay {
-      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-      background: rgba(0,0,0,0.8); backdrop-filter: blur(5px);
-      z-index: 50; display: none; opacity: 0; transition: opacity 0.3s;
-    }
-    .modal-overlay.active { display: block; opacity: 1; }
-    
+    /* ===== PLACE SHEET ===== */
+    .modal-overlay { position: fixed; inset: 0; z-index: 50; display: none; background: rgba(0, 0, 0, 0.8); }
+    .modal-overlay.active { display: block; animation: fade 0.2s; }
     .modal-content {
-      position: absolute; bottom: 0; left: 0; width: 100%; height: 85vh;
-      background: var(--bg-dark); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-      padding: 25px; overflow-y: auto; 
-      transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1);
+      position: absolute; bottom: 0; left: 0; width: 100%; height: 90vh; height: 90dvh; overflow-y: auto;
+      padding: 25px; background: var(--bg-dark); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
-    .modal-overlay.active .modal-content { transform: translateY(0); }
-    
-    .close-modal { position: absolute; top: 20px; right: 20px; background: rgba(0,0,0,0.5); width: 35px; height: 35px; border-radius: 50%; border: none; color: white; font-size: 18px; cursor: pointer; z-index: 10; display: flex; align-items: center; justify-content: center; }
-    
-    .rating-stars i { color: #334155; cursor: pointer; font-size: 24px; transition: 0.2s; }
-    .rating-stars i.active { color: #fbbf24; }
+    .modal-content:focus { outline: none; }
+    .close-modal {
+      position: absolute; top: 35px; right: 35px; z-index: 3; width: 42px; height: 42px;
+      background: rgba(0, 0, 0, 0.7); color: white; border: none; border-radius: 50%;
+    }
+    .place-photo { height: 260px; border-radius: 15px; margin-bottom: 20px; }
+    .place-title { margin: 14px 0 6px; overflow-wrap: anywhere; }
+    .place-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 28px; }
+    .review { padding: 15px; margin-bottom: 12px; background: var(--card-bg); border-radius: 12px; }
+    .review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+    .review-text { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .review-tip { margin-top: 10px; font-size: 14px; line-height: 1.5; color: #7fe3d6; overflow-wrap: anywhere; }
+    .review .photo { height: 180px; margin-top: 12px; border-radius: 10px; }
+    .delete-btn { margin-left: auto; background: none; border: none; color: #fca5a5; font-size: 14px; text-decoration: underline; padding: 4px; }
 
-    /* --- TOAST --- */
+    /* ===== TOAST ===== */
     .toast {
-      position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-50px);
-      background: var(--accent-teal); color: #000; padding: 12px 25px;
-      border-radius: 30px; font-weight: bold; z-index: 60; opacity: 0; transition: 0.3s; pointer-events: none;
-      box-shadow: var(--shadow);
+      position: fixed; top: 20px; left: 50%; z-index: 60; max-width: 90vw; padding: 12px 25px; text-align: center;
+      background: var(--accent-teal); color: #04211d; font-weight: bold; border-radius: 30px; box-shadow: var(--shadow);
+      transform: translate(-50%, -50px); opacity: 0; transition: 0.3s; pointer-events: none;
     }
-    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .toast.show { transform: translate(-50%, 0); opacity: 1; }
 
-    /* --- ANIMATIONS --- */
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-    /* =====================================================================
-       RESPONSIVE DESKTOP LAYOUT (Tablet & Desktop)
-       ===================================================================== */
+    /* ===== TABLET & DESKTOP ===== */
     @media (min-width: 768px) {
       #app-container { flex-direction: row; }
-      
-      /* Turn Bottom Nav into Left Sidebar */
-      .nav-bar {
-        position: static;
-        width: 250px;
-        height: 100vh;
-        flex-direction: column;
-        justify-content: flex-start;
-        align-items: stretch;
-        padding: 30px 0;
-        border-top: none;
-        border-right: 1px solid #1e293b;
-      }
-      
-      .nav-brand {
-        display: flex; align-items: center; gap: 10px;
-        padding: 0 25px 40px; font-family: 'Poppins', sans-serif; font-size: 20px; color: white; font-weight: bold;
-      }
-
-      .nav-item {
-        flex-direction: row;
-        padding: 18px 25px;
-        font-size: 16px;
-        gap: 15px;
-      }
+      .nav-bar { position: static; width: 250px; height: 100%; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 30px 0; border-top: none; border-right: 1px solid var(--card-bg); }
+      .nav-brand { display: flex; align-items: center; gap: 10px; padding: 0 25px 40px; font: 700 20px 'Poppins', sans-serif; }
+      .nav-item { flex-direction: row; gap: 15px; padding: 18px 25px; font-size: 16px; }
       .nav-item i { width: 25px; text-align: center; }
-      .nav-item:hover { background: rgba(255,255,255,0.05); }
-      .nav-item.active { transform: translateY(0); border-right: 4px solid var(--accent-teal); background: rgba(20, 184, 166, 0.1); }
-
-      /* Adjust Main Content Wrapper */
-      .main-wrapper {
-        padding-bottom: 0; /* Remove bottom padding meant for mobile nav */
-      }
-
-      /* Desktop Card Grid */
-      .card-grid {
-        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      }
-
-      /* Desktop Centered Modal */
-      .modal-content {
-        bottom: auto; left: 50%; top: 50%;
-        width: 600px; height: auto; max-height: 90vh;
-        border-radius: var(--radius-lg);
-        transform: translate(-50%, 50px); opacity: 0; transition: all 0.3s ease;
-      }
-      .modal-overlay.active .modal-content {
-        transform: translate(-50%, -50%); opacity: 1;
-      }
+      .nav-item:hover { background: rgba(255, 255, 255, 0.05); }
+      .nav-item.active { background: rgba(20, 184, 166, 0.12); }
+      .main-wrapper { padding-bottom: 0; }
+      .card-grid { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+      .modal-content { inset: 50% auto auto 50%; width: 640px; height: auto; max-height: 90vh; transform: translate(-50%, -50%); border-radius: var(--radius-lg); }
     }
   </style>
 </head>
@@ -273,381 +209,508 @@
 
 <div id="app-container">
 
-  <nav class="nav-bar">
-    <div class="nav-brand">
-      <i class="fa-solid fa-earth-americas" style="color: var(--accent-teal);"></i> LocalX
-    </div>
-    <div class="nav-item active" data-target="home"><i class="fa-solid fa-house"></i> <span>Home</span></div>
-    <div class="nav-item" data-target="explore"><i class="fa-solid fa-compass"></i> <span>Explore</span></div>
-    <div class="nav-item" data-target="map"><i class="fa-solid fa-map-location-dot"></i> <span>Map</span></div>
-    <div class="nav-item" data-target="saved"><i class="fa-solid fa-heart"></i> <span>Saved</span></div>
-    <div class="nav-item" data-target="profile"><i class="fa-solid fa-user"></i> <span>Profile</span></div>
+  <!-- Every nav item is a normal link to #/something, so Back and Forward work. -->
+  <nav class="nav-bar" aria-label="Main">
+    <div class="nav-brand"><i class="fa-solid fa-earth-americas" style="color: var(--accent-teal);"></i> LocalX</div>
+    <a class="nav-item" href="#/home"><i class="fa-solid fa-house"></i><span>Home</span></a>
+    <a class="nav-item" href="#/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
+    <a class="nav-item" href="#/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
+    <a class="nav-item" href="#/map"><i class="fa-solid fa-map-location-dot"></i><span>Map</span></a>
+    <a class="nav-item" href="#/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
   </nav>
 
-  <div class="toast" id="toast">Message</div>
+  <main class="main-wrapper" id="main">
 
-  <main class="main-wrapper">
-    
     <div class="top-bar">
       <div class="search-box">
         <i class="fa-solid fa-search"></i>
-        <input type="text" id="searchInput" placeholder="Find local experiences...">
+        <input type="search" id="searchInput" aria-label="Search places" placeholder="Search a place, area or food...">
       </div>
     </div>
 
-    <div id="home" class="section active">
-      <h2 class="section-title">Trending 🔥</h2>
-      <div id="trending-container" class="card-grid"></div>
-      
-      <h2 class="section-title" style="margin-top: 40px;">Just For You</h2>
-      <div id="home-feed-container" class="card-grid"></div>
-    </div>
+    <section id="home" class="section">
+      <h2 class="section-title">Top rated</h2>
+      <div id="top-list" class="card-grid"></div>
+      <h2 class="section-title spaced">Recently shared</h2>
+      <div id="recent-list" class="card-grid"></div>
+    </section>
 
-    <div id="explore" class="section">
-      <div class="filter-scroll" id="category-filters">
-        <button class="filter-btn active" data-cat="All">All</button>
-        <button class="filter-btn" data-cat="Food">Food</button>
-        <button class="filter-btn" data-cat="Adventure">Adventure</button>
-        <button class="filter-btn" data-cat="Culture">Culture</button>
-        <button class="filter-btn" data-cat="Workshops">Workshops</button>
-        <button class="filter-btn" data-cat="Events">Events</button>
-      </div>
-      <h2 class="section-title" id="explore-title">Explore All</h2>
-      <div id="explore-feed-container" class="card-grid"></div>
-    </div>
+    <section id="explore" class="section">
+      <div class="filter-scroll" id="category-filters"></div>
+      <h2 class="section-title" id="explore-title">All places</h2>
+      <div id="explore-list" class="card-grid"></div>
+    </section>
 
-    <div id="map" class="section">
-      <h2 class="section-title">Nearby Spots</h2>
-      <div class="map-container" id="map-area">
+    <section id="share" class="section">
+      <h2 class="section-title">Share an experience</h2>
+      <form class="form-card" id="share-form">
+        <div class="form-group">
+          <label for="f-name">Place name</label>
+          <input id="f-name" class="form-control" list="place-names" maxlength="80" autocomplete="off" placeholder="E.g., Saidpur Village" required>
+          <datalist id="place-names"></datalist>
         </div>
-    </div>
+        <div class="form-group">
+          <label for="f-area">Area and city</label>
+          <input id="f-area" class="form-control" maxlength="80" placeholder="E.g., Margalla Road, Islamabad" required>
+          <p class="form-hint" id="match-hint" hidden></p>
+        </div>
+        <div class="form-group" id="category-group">
+          <label for="f-cat">Category</label>
+          <select id="f-cat" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <span class="label" id="stars-label">Your rating</span>
+          <div class="star-input" id="star-input" role="group" aria-labelledby="stars-label"></div>
+        </div>
+        <div class="form-group">
+          <label for="f-text">What was it like?</label>
+          <textarea id="f-text" class="form-control" rows="4" maxlength="2000" placeholder="What did you do, and would you go back?" required></textarea>
+        </div>
+        <div class="form-group">
+          <label for="f-tip">One tip for the next visitor (optional)</label>
+          <input id="f-tip" class="form-control" maxlength="200" placeholder="E.g., Go before 6pm, parking fills up">
+        </div>
+        <div class="form-group">
+          <label for="f-photo">Photo link (optional)</label>
+          <input type="url" id="f-photo" class="form-control" maxlength="1000" placeholder="https://...">
+        </div>
+        <div class="form-group">
+          <label for="f-author">Your name (optional)</label>
+          <input id="f-author" class="form-control" maxlength="40" autocomplete="name" placeholder="Shown with your post">
+        </div>
+        <button type="submit" class="btn wide">Share experience</button>
+      </form>
+    </section>
 
-    <div id="saved" class="section">
-      <h2 class="section-title">Your Favorites ❤️</h2>
-      <div id="saved-feed-container" class="card-grid"></div>
-    </div>
+    <section id="map" class="section">
+      <h2 class="section-title">Map</h2>
+      <p class="map-note">Preview with sample pins only. To find a real place, open it and tap "Directions".</p>
+      <div class="map-container" id="map-area"></div>
+    </section>
 
-    <div id="profile" class="section">
-      <h2 class="section-title">Host an Experience</h2>
-      <div class="form-card">
-        <form id="add-exp-form">
-          <div class="form-group">
-            <label>Title</label>
-            <input type="text" id="add-title" class="form-control" placeholder="E.g., Sunset Yoga" required>
-          </div>
-          <div class="form-group">
-            <label>Category</label>
-            <select id="add-cat" class="form-control">
-              <option>Food</option>
-              <option>Adventure</option>
-              <option>Culture</option>
-              <option>Workshops</option>
-              <option>Events</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Location</label>
-            <input type="text" id="add-loc" class="form-control" placeholder="City or Neighborhood" required>
-          </div>
-          <div class="form-group">
-            <label>Image URL</label>
-            <input type="url" id="add-img" class="form-control" placeholder="https://..." required>
-          </div>
-          <div class="form-group">
-            <label>Description</label>
-            <textarea id="add-desc" class="form-control" rows="4" placeholder="What will guests do?" required></textarea>
-          </div>
-          <button type="submit" class="btn-submit">Publish Experience</button>
-        </form>
-      </div>
-    </div>
+    <section id="saved" class="section">
+      <h2 class="section-title">Saved places</h2>
+      <div id="saved-list" class="card-grid"></div>
+    </section>
   </main>
 
-  <div class="modal-overlay" id="detail-modal">
-    <div class="modal-content">
-      <button class="close-modal" id="close-modal-btn"><i class="fa-solid fa-times"></i></button>
+  <div class="modal-overlay" id="place-modal">
+    <div class="modal-content" id="modal-content" role="dialog" aria-modal="true" aria-label="Place details" tabindex="-1">
+      <button class="close-modal" id="close-modal" aria-label="Close">✕</button>
       <div id="modal-body"></div>
-      
-      <hr style="border: 0; border-top: 1px solid #334155; margin: 25px 0;">
-      
-      <h3>Leave a Review</h3>
-      <div class="rating-stars" id="review-stars" style="margin: 10px 0;">
-        <i class="fa-solid fa-star" data-val="1"></i>
-        <i class="fa-solid fa-star" data-val="2"></i>
-        <i class="fa-solid fa-star" data-val="3"></i>
-        <i class="fa-solid fa-star" data-val="4"></i>
-        <i class="fa-solid fa-star" data-val="5"></i>
-      </div>
-      <textarea id="review-text" class="form-control" rows="3" placeholder="Share your thoughts about this experience..."></textarea>
-      <button class="btn-submit" id="submit-review-btn" style="padding: 12px; margin-top:15px;">Submit Review</button>
-      
-      <div id="reviews-list" style="margin-top: 30px;"></div>
     </div>
   </div>
 
+  <div class="toast" id="toast" role="status"></div>
 </div>
 
 <script>
-  /* --- DATA & STATE MANAGEMENT --- */
-  const MOCK_DATA = [
-    { id: '1', title: 'Midnight Street Food Tour', description: 'Taste the best authentic local street food hidden in the city alleys.', image: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80', location: 'Downtown Market', category: 'Food', rating: 4.8, reviews: [], mapX: 20, mapY: 30 },
-    { id: '2', title: 'Mountain Sunset Hike', description: 'A guided hike to the peak just in time to watch the sun dip below the horizon.', image: 'https://images.unsplash.com/photo-1551632811-561732d1e306?auto=format&fit=crop&w=800&q=80', location: 'West Ridge Trails', category: 'Adventure', rating: 4.9, reviews: [], mapX: 70, mapY: 20 },
-    { id: '3', title: 'Traditional Pottery Class', description: 'Learn the ancient art of pottery with local artisans. Take your creation home!', image: 'https://images.unsplash.com/photo-1610701596007-11502861dcfa?auto=format&fit=crop&w=800&q=80', location: 'Artisan Quarter', category: 'Workshops', rating: 4.5, reviews: [], mapX: 40, mapY: 60 },
-    { id: '4', title: 'Indie Music Festival', description: 'Local bands playing all night at the open-air amphitheater.', image: 'https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=800&q=80', location: 'City Park', category: 'Events', rating: 4.7, reviews: [], mapX: 80, mapY: 80 }
-  ];
+'use strict';
 
-  let experiences = JSON.parse(localStorage.getItem('experiences')) || MOCK_DATA;
-  let savedIds = JSON.parse(localStorage.getItem('savedIds')) || [];
-  let currentModalId = null;
-  let currentRating = 0;
+const $ = id => document.getElementById(id);
 
-  function saveData() {
-    localStorage.setItem('experiences', JSON.stringify(experiences));
-    localStorage.setItem('savedIds', JSON.stringify(savedIds));
+const CATEGORIES = {           // name -> icon used when a place has no photo
+  Food: 'fa-utensils', Adventure: 'fa-person-hiking', Culture: 'fa-landmark',
+  Workshops: 'fa-palette', Events: 'fa-music'
+};
+
+/* ======================================================================
+   SAMPLE DATA - invented, and labelled "Sample" on screen.
+   Empty both lists before the site goes public.
+   ====================================================================== */
+const unsplash = id => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=800&q=80`;
+const SAMPLES = {
+  places: [
+    { id: 's1', name: 'Midnight Street Food Lane', area: 'Downtown Market', category: 'Food', photo: unsplash('photo-1555939594-58d7cb561ad1'), sample: true, mapX: 20, mapY: 30 },
+    { id: 's2', name: 'Sunset Peak Trail', area: 'West Ridge Trails', category: 'Adventure', photo: unsplash('photo-1551632811-561732d1e306'), sample: true, mapX: 70, mapY: 20 },
+    { id: 's3', name: 'Old Town Pottery Studio', area: 'Artisan Quarter', category: 'Workshops', photo: unsplash('photo-1610701596007-11502861dcfa'), sample: true, mapX: 40, mapY: 60 },
+    { id: 's4', name: 'Open-Air Amphitheatre', area: 'City Park', category: 'Events', photo: unsplash('photo-1459749411175-04bf5292ceea'), sample: true, mapX: 80, mapY: 80 }
+  ],
+  experiences: [
+    { id: 'e1', placeId: 's1', stars: 5, text: 'Small stalls hidden in the alleys, everything cooked in front of you.', tip: 'Go hungry and carry cash.', author: 'Sample user', createdAt: 4, sample: true },
+    { id: 'e2', placeId: 's1', stars: 4, text: 'Great food, but very crowded after ten.', author: 'Sample user', createdAt: 3, sample: true },
+    { id: 'e3', placeId: 's2', stars: 5, text: 'A steady climb, and the view at sunset is worth it.', tip: 'Bring a torch for the walk down.', author: 'Sample user', createdAt: 2, sample: true },
+    { id: 'e4', placeId: 's3', stars: 4, text: 'Patient teachers, and you take home what you make.', author: 'Sample user', createdAt: 1, sample: true },
+    { id: 'e5', placeId: 's4', stars: 4, text: 'Local bands all evening with plenty of space to sit.', author: 'Sample user', createdAt: 0, sample: true }
+  ]
+};
+
+/* ======================================================================
+   DATA LAYER - the only code that touches storage.
+   In step 2 these functions become fetch() calls to the Worker.
+   ====================================================================== */
+const STORE_KEY = 'localx.v2';
+let db = loadDb();
+
+function loadDb() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (d && Array.isArray(d.places) && Array.isArray(d.experiences) && Array.isArray(d.saved)) return d;
+  } catch { /* blocked or damaged storage: fall back to the samples */ }
+  return { ...structuredClone(SAMPLES), saved: [] };
+}
+
+// Returns false when the browser refuses to save (storage full or blocked).
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; }
+  catch { return false; }
+}
+
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const norm = s => s.toLowerCase().trim().replace(/\s+/g, ' ');
+const getPlace = id => db.places.find(p => p.id === id);
+const experiencesOf = id => db.experiences.filter(e => e.placeId === id).sort((a, b) => b.createdAt - a.createdAt);
+const findPlace = (name, area) => db.places.find(p => norm(p.name) === norm(name) && norm(p.area) === norm(area));
+
+// Adds an experience. Reuses the place if it already exists, so reviews stay together.
+function addExperience({ name, area, category, ...exp }) {
+  let place = findPlace(name, area);
+  if (!place) {
+    place = { id: newId(), name, area, category };
+    db.places.push(place);
   }
+  db.experiences.push({ id: newId(), placeId: place.id, createdAt: Date.now(), mine: true, ...exp });
+  return { place, stored: persist() };
+}
 
-  /* --- DOM ELEMENTS --- */
-  const sections = document.querySelectorAll('.section');
-  const navItems = document.querySelectorAll('.nav-item');
-  const toast = document.getElementById('toast');
-  const modalOverlay = document.getElementById('detail-modal');
-
-  /* --- NAVIGATION LOGIC --- */
-  navItems.forEach(item => {
-    item.addEventListener('click', () => {
-      // UI Update
-      navItems.forEach(nav => nav.classList.remove('active'));
-      item.classList.add('active');
-      // Section Toggle
-      sections.forEach(sec => sec.classList.remove('active'));
-      const target = item.getAttribute('data-target');
-      document.getElementById(target).classList.add('active');
-      
-      // Reset scroll on main wrapper
-      document.querySelector('.main-wrapper').scrollTop = 0;
-
-      renderCurrentSection(target);
-    });
-  });
-
-  function renderCurrentSection(target) {
-    if(target === 'home') renderHome();
-    if(target === 'explore') renderExplore();
-    if(target === 'saved') renderSaved();
-    if(target === 'map') renderMap();
+// Deletes your own experience. A place with no experiences left is removed too.
+function deleteExperience(id) {
+  const exp = db.experiences.find(e => e.id === id && e.mine);
+  if (!exp) return;
+  db.experiences = db.experiences.filter(e => e !== exp);
+  if (!experiencesOf(exp.placeId).length) {
+    db.places = db.places.filter(p => p.id !== exp.placeId);
+    db.saved = db.saved.filter(s => s !== exp.placeId);
   }
+  persist();
+}
 
-  /* --- RENDER FUNCTIONS --- */
-  function createCardHTML(exp) {
-    const isSaved = savedIds.includes(exp.id);
-    return `
-      <div class="card" onclick="openModal('${exp.id}')">
-        <button class="save-btn ${isSaved ? 'saved' : ''}" onclick="toggleSave(event, '${exp.id}')">
-          <i class="fa-solid fa-heart"></i>
-        </button>
-        <img src="${exp.image}" class="card-img" alt="${exp.title}">
-        <div class="card-content">
-          <div class="card-meta">
-            <span class="badge">${exp.category}</span>
-            <span><i class="fa-solid fa-star" style="color:#fbbf24;"></i> ${exp.rating}</span>
-          </div>
-          <h3 class="card-title">${exp.title}</h3>
-          <p style="font-size: 13px; color: var(--accent-purple); margin-bottom: 5px;"><i class="fa-solid fa-location-dot"></i> ${exp.location}</p>
-          <p class="card-desc">${exp.description}</p>
+function toggleSaved(id) {
+  const on = !db.saved.includes(id);
+  db.saved = on ? [...db.saved, id] : db.saved.filter(s => s !== id);
+  persist();
+  return on;
+}
+
+/* ======================================================================
+   HELPERS (stars, hearts and the X are plain text characters, so they
+   still show if the icon font fails to load)
+   ====================================================================== */
+// SECURITY: everything a user typed must go through esc() before innerHTML.
+// Without it, code typed into a review would run for every visitor.
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Only https photo links are accepted. Returns '' for anything else.
+function safePhoto(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' ? u.href : ''; } catch { return ''; }
+}
+
+// Plain average of all stars: { avg, count }
+function ratingOf(placeId) {
+  const list = experiencesOf(placeId);
+  return { count: list.length, avg: list.length ? list.reduce((t, e) => t + e.stars, 0) / list.length : 0 };
+}
+
+// Ranking score: pulls places with few reviews towards 3.5, so a single
+// 5-star review cannot beat a place with many good ones.
+function scoreOf(placeId) {
+  const { avg, count } = ratingOf(placeId);
+  return (avg * count + 3.5 * 3) / (count + 3);
+}
+
+const ratingHTML = id => {
+  const { avg, count } = ratingOf(id);
+  return `<span><span class="gold" aria-hidden="true">★</span> ${avg.toFixed(1)} <span class="muted">(${count})</span></span>`;
+};
+const starsHTML = n => `<span class="gold" role="img" aria-label="${n} out of 5 stars">${'★'.repeat(n)}</span>`;
+const coverOf = p => p.photo || experiencesOf(p.id).map(e => e.photo).find(Boolean) || '';
+const photoHTML = (url, icon, cls, alt) => `<div class="photo ${cls}"><i class="fa-solid ${icon}"></i>${url ? `<img src="${esc(safePhoto(url))}" alt="${esc(alt)}" loading="lazy">` : ''}</div>`;
+const iconOf = p => CATEGORIES[p.category] || 'fa-location-dot';
+// A plain Google Maps search link: free, and needs no API key.
+const mapsUrl = p => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${p.name}, ${p.area}`);
+
+let toastTimer;
+function showToast(msg) {
+  $('toast').textContent = msg;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3000);
+}
+
+/* ======================================================================
+   RENDERING
+   ====================================================================== */
+function saveBtnHTML(p) {
+  const on = db.saved.includes(p.id);
+  return `<button class="save-btn ${on ? 'saved' : ''}" data-save="${esc(p.id)}" aria-pressed="${on}" aria-label="Save ${esc(p.name)}">♥</button>`;
+}
+
+function cardHTML(p) {
+  const latest = experiencesOf(p.id)[0];
+  return `
+    <article class="card">
+      ${photoHTML(coverOf(p), iconOf(p), 'card-photo', p.name)}
+      ${saveBtnHTML(p)}
+      <div class="card-content">
+        <div class="card-meta">
+          <span><span class="badge">${esc(p.category)}</span> ${p.sample ? '<span class="sample-tag">Sample</span>' : ''}</span>
+          ${ratingHTML(p.id)}
         </div>
+        <h3 class="card-title"><a href="#/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>
+        <p class="card-area"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}</p>
+        ${latest ? `<p class="card-quote">"${esc(latest.text)}"</p>` : ''}
       </div>
-    `;
+    </article>`;
+}
+
+const fill = (id, places, emptyHTML) => {
+  $(id).innerHTML = places.length ? places.map(cardHTML).join('') : `<p class="empty">${emptyHTML}</p>`;
+};
+const latestTime = p => experiencesOf(p.id)[0]?.createdAt ?? 0;
+
+let filter = 'All';
+const render = {
+  home() {
+    const none = 'Nothing here yet. <a href="#/share">Share the first experience</a>.';
+    fill('top-list', [...db.places].sort((a, b) => scoreOf(b.id) - scoreOf(a.id)).slice(0, 3), none);
+    fill('recent-list', [...db.places].sort((a, b) => latestTime(b) - latestTime(a)), none);
+  },
+
+  explore() {
+    $('category-filters').innerHTML = ['All', ...Object.keys(CATEGORIES)].map(c =>
+      `<button class="filter-btn ${c === filter ? 'active' : ''}" data-cat="${c}" aria-pressed="${c === filter}">${c}</button>`).join('');
+    // Every word typed must appear somewhere: name, area, category or any review.
+    const words = norm($('searchInput').value).split(' ').filter(Boolean);
+    const found = db.places.filter(p => {
+      if (filter !== 'All' && p.category !== filter) return false;
+      const text = norm([p.name, p.area, p.category, ...experiencesOf(p.id).flatMap(e => [e.text, e.tip || ''])].join(' '));
+      return words.every(w => text.includes(w));
+    }).sort((a, b) => scoreOf(b.id) - scoreOf(a.id));
+    $('explore-title').textContent = filter === 'All' ? 'All places' : filter;
+    fill('explore-list', found, 'No places match. Been somewhere that should be here? <a href="#/share">Share it</a>.');
+  },
+
+  saved() {
+    fill('saved-list', db.places.filter(p => db.saved.includes(p.id)), 'No saved places yet. Tap the heart on a place to keep it here.');
+  },
+
+  map() {
+    $('map-area').innerHTML = db.places.filter(p => p.mapX).map(p =>
+      `<a class="map-pin" href="#/place/${encodeURIComponent(p.id)}" aria-label="${esc(p.name)}" style="left:${Number(p.mapX)}%;top:${Number(p.mapY)}%"><i class="fa-solid ${iconOf(p)}"></i></a>`).join('');
+  },
+
+  share() {
+    $('place-names').innerHTML = [...new Set(db.places.map(p => p.name))].map(n => `<option value="${esc(n)}"></option>`).join('');
+    updateMatch();
   }
+};
 
-  function renderHome() {
-    const trending = [...experiences].sort((a,b) => b.rating - a.rating).slice(0, 3); // Showing top 3 for better grid
-    document.getElementById('trending-container').innerHTML = trending.map(createCardHTML).join('');
-    document.getElementById('home-feed-container').innerHTML = experiences.map(createCardHTML).join('');
-  }
-
-  function renderExplore(filter = 'All', searchQ = '') {
-    let filtered = experiences;
-    if(filter !== 'All') filtered = filtered.filter(e => e.category === filter);
-    if(searchQ) filtered = filtered.filter(e => e.title.toLowerCase().includes(searchQ.toLowerCase()) || e.category.toLowerCase().includes(searchQ.toLowerCase()));
-    
-    const container = document.getElementById('explore-feed-container');
-    container.innerHTML = filtered.length ? filtered.map(createCardHTML).join('') : '<p style="color:var(--text-muted); grid-column: 1 / -1;">No experiences found matching your criteria.</p>';
-  }
-
-  function renderSaved() {
-    const saved = experiences.filter(e => savedIds.includes(e.id));
-    const container = document.getElementById('saved-feed-container');
-    container.innerHTML = saved.length ? saved.map(createCardHTML).join('') : '<p style="color:var(--text-muted); grid-column: 1 / -1;">You haven\'t saved anything yet. Start exploring!</p>';
-  }
-
-  function renderMap() {
-    const mapArea = document.getElementById('map-area');
-    mapArea.innerHTML = '';
-    experiences.forEach(exp => {
-      const pin = document.createElement('div');
-      pin.className = 'map-pin';
-      // Use predefined coordinates or generate based on ID hash for consistency
-      pin.style.left = (exp.mapX || (Math.random() * 80 + 10)) + '%';
-      pin.style.top = (exp.mapY || (Math.random() * 80 + 10)) + '%';
-      pin.innerHTML = `<i class="fa-solid fa-location-dot" style="color:white; transform:rotate(45deg); font-size:12px;"></i>`;
-      pin.onclick = () => openModal(exp.id);
-      mapArea.appendChild(pin);
-    });
-  }
-
-  /* --- INTERACTIONS --- */
-  function toggleSave(e, id) {
-    e.stopPropagation(); // Prevent opening modal
-    if(savedIds.includes(id)) {
-      savedIds = savedIds.filter(sId => sId !== id);
-      e.currentTarget.classList.remove('saved');
-      showToast('Removed from Saved');
-    } else {
-      savedIds.push(id);
-      e.currentTarget.classList.add('saved');
-      showToast('Saved to Favorites!');
-    }
-    saveData();
-    // Re-render if in saved view
-    if(document.getElementById('saved').classList.contains('active')) renderSaved();
-  }
-
-  function showToast(msg) {
-    toast.textContent = msg;
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 3000);
-  }
-
-  /* --- SEARCH & FILTERS --- */
-  document.getElementById('searchInput').addEventListener('input', (e) => {
-    if(!document.getElementById('explore').classList.contains('active')) {
-      navItems[1].click(); // Force switch to Explore tab
-    }
-    const activeFilter = document.querySelector('.filter-btn.active').dataset.cat;
-    renderExplore(activeFilter, e.target.value);
-  });
-
-  document.querySelectorAll('.filter-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-      e.target.classList.add('active');
-      const searchQ = document.getElementById('searchInput').value;
-      renderExplore(e.target.dataset.cat, searchQ);
-    });
-  });
-
-  /* --- MODAL & REVIEWS --- */
-  function openModal(id) {
-    const exp = experiences.find(e => e.id === id);
-    if(!exp) return;
-    currentModalId = id;
-    
-    document.getElementById('modal-body').innerHTML = `
-      <div style="position: relative;">
-        <img src="${exp.image}" style="width:100%; height:300px; object-fit:cover; border-radius:15px; margin-bottom:20px;">
-        <div style="position: absolute; top: 15px; right: 15px; background: rgba(0,0,0,0.6); padding: 5px 12px; border-radius: 15px; color: #fbbf24; font-weight: bold; backdrop-filter: blur(5px);">
-          <i class="fa-solid fa-star"></i> ${exp.rating}
+function renderPlace(p) {
+  const list = experiencesOf(p.id);
+  $('modal-body').innerHTML = `
+    ${photoHTML(coverOf(p), iconOf(p), 'place-photo', p.name)}
+    <span class="badge">${esc(p.category)}</span> ${p.sample ? '<span class="sample-tag">Sample</span>' : ''}
+    <h2 class="place-title">${esc(p.name)}</h2>
+    <p class="card-area" style="font-size:15px"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}</p>
+    <p>${ratingHTML(p.id)}</p>
+    <div class="place-actions">
+      <a class="btn" href="#/share/${encodeURIComponent(p.id)}"><i class="fa-solid fa-pen"></i> Add your experience</a>
+      <a class="btn ghost" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Directions</a>
+      <button class="btn ghost" data-link="${esc(p.id)}"><i class="fa-solid fa-share-nodes"></i> Send</button>
+    </div>
+    <h3 style="margin-bottom:14px">Experiences</h3>
+    ${list.map(e => `
+      <div class="review">
+        <div class="review-head">
+          ${starsHTML(e.stars)}
+          <strong>${esc(e.author || 'Anonymous')}</strong>
+          ${e.sample ? '<span class="sample-tag">Sample</span>' : `<span class="muted">${new Date(e.createdAt).toLocaleDateString()}</span>`}
+          ${e.mine ? `<button class="delete-btn" data-delete="${esc(e.id)}">Delete</button>` : ''}
         </div>
-      </div>
-      <span class="badge">${exp.category}</span>
-      <h2 style="margin: 15px 0 5px;">${exp.title}</h2>
-      <p style="color:var(--accent-teal); font-size: 16px; margin-bottom:15px;"><i class="fa-solid fa-location-dot"></i> ${exp.location}</p>
-      <p style="color:var(--text-main); line-height:1.6; font-size: 15px;">${exp.description}</p>
-    `;
-    
-    renderReviews(exp);
-    modalOverlay.classList.add('active');
+        <p class="review-text">${esc(e.text)}</p>
+        ${e.tip ? `<p class="review-tip"><i class="fa-solid fa-lightbulb"></i> ${esc(e.tip)}</p>` : ''}
+        ${e.photo ? photoHTML(e.photo, iconOf(p), '', 'Photo of ' + p.name) : ''}
+      </div>`).join('')}`;
+}
+
+/* ======================================================================
+   ROUTER - the address bar decides what is on screen:
+     #/home  #/explore  #/map  #/saved  #/share  #/share/<placeId>  #/place/<placeId>
+   ====================================================================== */
+let section = '';          // section currently showing
+let openedInside = false;  // true when the place was opened from within the site
+let returnFocus = null;    // link to focus again after the place sheet closes
+
+function route() {
+  const [, page = 'home', rawId = ''] = location.hash.split('/');
+  let id = '';
+  try { id = decodeURIComponent(rawId); } catch { /* badly formed link: treated as not found */ }
+
+  if (page === 'place') {
+    openedInside = section !== '';
+    if (!section) showSection('home');       // arrived from a shared link
+    const p = getPlace(id);
+    if (!p) { showToast('That place was not found.'); location.replace('#/home'); return; }
+    returnFocus = document.activeElement;
+    renderPlace(p);
+    $('place-modal').classList.add('active');
+    $('modal-content').scrollTop = 0;
+    $('modal-content').focus();
+    document.title = `${p.name} - LocalX`;
+    return;
   }
 
-  // Close modal logic (Click button or background)
-  document.getElementById('close-modal-btn').onclick = closeModal;
-  modalOverlay.onclick = (e) => { if(e.target === modalOverlay) closeModal(); };
+  const wasOpen = $('place-modal').classList.contains('active');
+  $('place-modal').classList.remove('active');
+  document.title = 'LocalX - find places through real experiences';
+  const target = Object.hasOwn(render, page) ? page : 'home';
+  if (page === 'share' && getPlace(id)) prefill(getPlace(id));
+  showSection(target);
+  if (wasOpen && returnFocus?.isConnected) returnFocus.focus();
+}
 
-  function closeModal() {
-    modalOverlay.classList.remove('active');
-    currentModalId = null;
-    resetReviewForm();
-  }
-
-  function renderReviews(exp) {
-    const list = document.getElementById('reviews-list');
-    if(!exp.reviews || exp.reviews.length === 0) {
-      list.innerHTML = '<p style="color:var(--text-muted); font-size:14px; text-align: center; padding: 20px 0;">No reviews yet. Be the first to share your experience!</p>';
-      return;
-    }
-    list.innerHTML = '<h4 style="margin-bottom: 15px;">User Reviews</h4>' + exp.reviews.map(r => `
-      <div style="background: rgba(255,255,255,0.05); padding:15px; border-radius:12px; margin-bottom:12px; border: 1px solid #334155;">
-        <div style="color:#fbbf24; font-size:14px; margin-bottom:8px;">${'<i class="fa-solid fa-star"></i>'.repeat(r.stars)}</div>
-        <p style="font-size:14px; line-height: 1.5; color: var(--text-main);">${r.text}</p>
-      </div>
-    `).join('');
-  }
-
-  // Star Rating Logic
-  const stars = document.querySelectorAll('#review-stars i');
-  stars.forEach(star => {
-    star.addEventListener('click', (e) => {
-      currentRating = parseInt(e.target.dataset.val);
-      stars.forEach(s => {
-        s.classList.toggle('active', parseInt(s.dataset.val) <= currentRating);
-      });
-    });
+function showSection(name) {
+  const changed = name !== section;
+  section = name;
+  document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === name));
+  document.querySelectorAll('.nav-item').forEach(a => {
+    const on = a.getAttribute('href') === '#/' + name;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  if (changed) { render[name](); $('main').scrollTop = 0; }  // same section: keep scroll position
+}
 
-  document.getElementById('submit-review-btn').onclick = () => {
-    const text = document.getElementById('review-text').value;
-    if(currentRating === 0 || text.trim() === '') return showToast('Please add stars and a review.');
-    
-    const expIndex = experiences.findIndex(e => e.id === currentModalId);
-    if(!experiences[expIndex].reviews) experiences[expIndex].reviews = [];
-    
-    experiences[expIndex].reviews.unshift({ stars: currentRating, text }); // Add to top
-    
-    // Recalculate Rating (Weighted against base)
-    const totalStars = experiences[expIndex].reviews.reduce((acc, curr) => acc + curr.stars, 0);
-    experiences[expIndex].rating = ((experiences[expIndex].rating * 3 + totalStars) / (3 + experiences[expIndex].reviews.length)).toFixed(1);
-    
-    saveData();
-    renderReviews(experiences[expIndex]);
-    resetReviewForm();
-    showToast('Review Published!');
-    
-    // Refresh background UI slightly delayed to let modal close handle gracefully if needed
-    setTimeout(() => renderCurrentSection(document.querySelector('.nav-item.active').dataset.target), 100); 
-  };
+function closePlace() {
+  if (openedInside) history.back(); else location.hash = '#/home';
+}
 
-  function resetReviewForm() {
-    currentRating = 0;
-    stars.forEach(s => s.classList.remove('active'));
-    document.getElementById('review-text').value = '';
+/* ======================================================================
+   EVENTS
+   ====================================================================== */
+window.addEventListener('hashchange', route);
+
+document.addEventListener('click', async e => {
+  const save = e.target.closest('[data-save]');
+  if (save) {
+    const id = save.dataset.save;
+    const on = toggleSaved(id);
+    // Update EVERY heart for this place, not only the one tapped.
+    document.querySelectorAll('[data-save]').forEach(b => {
+      if (b.dataset.save === id) { b.classList.toggle('saved', on); b.setAttribute('aria-pressed', on); }
+    });
+    showToast(on ? 'Saved' : 'Removed from saved');
+    if (section === 'saved') render.saved();
+    return;
   }
 
-  /* --- ADD EXPERIENCE FORM --- */
-  document.getElementById('add-exp-form').onsubmit = (e) => {
-    e.preventDefault();
-    const newExp = {
-      id: Date.now().toString(),
-      title: document.getElementById('add-title').value,
-      category: document.getElementById('add-cat').value,
-      location: document.getElementById('add-loc').value,
-      image: document.getElementById('add-img').value,
-      description: document.getElementById('add-desc').value,
-      rating: 5.0,
-      reviews: [],
-      mapX: Math.random() * 80 + 10,
-      mapY: Math.random() * 80 + 10
-    };
-    
-    experiences.unshift(newExp); 
-    saveData();
-    e.target.reset();
-    showToast('Experience Published!');
-    navItems[0].click(); // Send user home
-  };
+  const cat = e.target.closest('[data-cat]');
+  if (cat) { filter = cat.dataset.cat; render.explore(); return; }
 
-  /* --- INIT --- */
-  renderHome();
+  const del = e.target.closest('[data-delete]');
+  if (del) {
+    if (!confirm('Delete your experience? This cannot be undone.')) return;
+    const placeId = db.experiences.find(x => x.id === del.dataset.delete)?.placeId;
+    deleteExperience(del.dataset.delete);
+    render[section]();
+    if (getPlace(placeId)) renderPlace(getPlace(placeId)); else closePlace();
+    showToast('Deleted');
+    return;
+  }
 
+  const link = e.target.closest('[data-link]');
+  if (link) {
+    const url = location.href.split('#')[0] + '#/place/' + encodeURIComponent(link.dataset.link);
+    try {
+      if (navigator.share) await navigator.share({ title: getPlace(link.dataset.link).name, url });
+      else { await navigator.clipboard.writeText(url); showToast('Link copied'); }
+    } catch (err) {
+      if (err.name !== 'AbortError') showToast('Could not copy. Use the address bar link.');
+    }
+  }
+});
+
+// A photo that fails to load is removed, which reveals the icon behind it.
+document.addEventListener('error', e => { if (e.target.matches?.('.photo img')) e.target.remove(); }, true);
+
+$('searchInput').addEventListener('input', () => {
+  if (section !== 'explore') location.hash = '#/explore';
+  else render.explore();
+});
+
+$('close-modal').addEventListener('click', closePlace);
+$('place-modal').addEventListener('click', e => { if (e.target === $('place-modal')) closePlace(); });
+document.addEventListener('keydown', e => {
+  if (!$('place-modal').classList.contains('active')) return;
+  if (e.key === 'Escape') closePlace();
+  if (e.key === 'Tab') {   // keep keyboard focus inside the open sheet
+    const items = $('modal-content').querySelectorAll('a[href], button');
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === $('modal-content'))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+});
+
+/* ----- Share form ----- */
+let stars = 0;
+$('f-cat').innerHTML = Object.keys(CATEGORIES).map(c => `<option>${c}</option>`).join('');
+$('star-input').innerHTML = [1, 2, 3, 4, 5].map(n =>
+  `<button type="button" data-star="${n}" aria-label="${n} star${n > 1 ? 's' : ''}">★</button>`).join('');
+
+function setStars(n) {
+  stars = n;
+  $('star-input').querySelectorAll('button').forEach(b => {
+    b.classList.toggle('on', Number(b.dataset.star) <= n);
+    b.setAttribute('aria-pressed', Number(b.dataset.star) === n);
+  });
+}
+$('star-input').addEventListener('click', e => {
+  const b = e.target.closest('[data-star]');
+  if (b) setStars(Number(b.dataset.star));
+});
+
+// Tells the user when their post will join a place that already exists.
+function updateMatch() {
+  const p = findPlace($('f-name').value, $('f-area').value);
+  $('match-hint').hidden = !p;
+  $('category-group').hidden = !!p;   // an existing place already has a category
+  if (p) $('match-hint').textContent = `Already on LocalX. Your experience will be added to ${p.name}.`;
+}
+$('f-area').addEventListener('input', updateMatch);
+$('f-name').addEventListener('input', () => {
+  // Picking a known name fills in its area, if only one place has that name.
+  const same = db.places.filter(p => norm(p.name) === norm($('f-name').value));
+  if (same.length === 1 && !$('f-area').value.trim()) $('f-area').value = same[0].area;
+  updateMatch();
+});
+
+function prefill(p) {
+  $('f-name').value = p.name;
+  $('f-area').value = p.area;
+  updateMatch();
+}
+
+$('share-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const val = id => $(id).value.trim();
+  if (!val('f-name') || !val('f-area') || !val('f-text')) return showToast('Please fill in the place, area and your experience.');
+  if (!stars) return showToast('Please choose a star rating.');
+  const photo = safePhoto(val('f-photo'));
+  if (val('f-photo') && !photo) return showToast('The photo link must start with https://');
+
+  const { place, stored } = addExperience({
+    name: val('f-name'), area: val('f-area'), category: $('f-cat').value,
+    stars, text: val('f-text'), tip: val('f-tip'), photo, author: val('f-author')
+  });
+  e.target.reset();
+  setStars(0);
+  showToast(stored ? 'Experience shared' : 'Posted, but this browser could not save it.');
+  location.hash = '#/place/' + encodeURIComponent(place.id);
+});
+
+/* ----- Start ----- */
+setStars(0);
+route();
 </script>
 </body>
 </html>
