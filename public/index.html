@@ -19,9 +19,19 @@
   <meta charset="UTF-8">
   <!-- Pinch-zoom is allowed on purpose (accessibility). -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Find great local places through real people's experiences.">
   <meta name="theme-color" content="#0f172a">
+  <!-- On place pages, site-worker.js replaces everything between these two marks. -->
+  <!--HEAD-->
   <title>LocalX - find places through real experiences</title>
+  <meta name="description" content="Find great local places through real people's experiences.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LocalX">
+  <meta property="og:title" content="LocalX">
+  <meta property="og:description" content="Find great local places through real people's experiences.">
+  <meta property="og:url" content="https://localx.dev811.workers.dev/">
+  <meta property="og:image" content="https://localx.dev811.workers.dev/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <!--/HEAD-->
 
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Roboto:wght@400;500&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -225,15 +235,15 @@
 
 <div id="app-container">
 
-  <!-- Every nav item is a normal link to #/something, so Back and Forward work. -->
+  <!-- Normal links. go() opens them without reloading the page. -->
   <nav class="nav-bar" aria-label="Main">
     <div class="nav-brand"><i class="fa-solid fa-earth-americas" style="color: var(--accent-teal);"></i> LocalX</div>
-    <a class="nav-item" href="#/home"><i class="fa-solid fa-house"></i><span>Home</span></a>
-    <a class="nav-item" href="#/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
-    <a class="nav-item" href="#/map"><i class="fa-solid fa-map-location-dot"></i><span>Map</span></a>
-    <a class="nav-item" href="#/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
-    <a class="nav-item" href="#/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
-    <a class="nav-item" href="#/account"><i class="fa-solid fa-user"></i><span>Account <span class="count" id="waiting" hidden></span></span></a>
+    <a class="nav-item" href="/"><i class="fa-solid fa-house"></i><span>Home</span></a>
+    <a class="nav-item" href="/explore"><i class="fa-solid fa-compass"></i><span>Explore</span></a>
+    <a class="nav-item" href="/map"><i class="fa-solid fa-map-location-dot"></i><span>Map</span></a>
+    <a class="nav-item" href="/share"><i class="fa-solid fa-circle-plus"></i><span>Share</span></a>
+    <a class="nav-item" href="/saved"><i class="fa-solid fa-heart"></i><span>Saved</span></a>
+    <a class="nav-item" href="/account"><i class="fa-solid fa-user"></i><span>Account <span class="count" id="waiting" hidden></span></span></a>
   </nav>
 
   <main class="main-wrapper" id="main">
@@ -244,6 +254,8 @@
         <input type="search" id="searchInput" aria-label="Search places" placeholder="Search a place, area or food...">
       </div>
     </div>
+
+    <!--PAGE-->
 
     <section id="home" class="section">
       <h2 class="section-title">Top rated</h2>
@@ -506,6 +518,10 @@ const starsHTML = n => `<span class="gold" role="img" aria-label="${n} out of 5 
 const coverOf = p => experiencesOf(p.id).map(e => e.photo).find(Boolean) || '';
 const photoHTML = (url, icon, cls, alt) => `<div class="photo ${cls}"><i class="fa-solid ${icon}"></i>${url ? `<img src="${esc(safePhoto(url))}" alt="${esc(alt)}" loading="lazy">` : ''}</div>`;
 const iconOf = p => CATEGORIES[p.category] || 'fa-location-dot';
+// The address of a place's own page. site-worker.js has the same two lines.
+const slug = text => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'place';
+const placePath = p => `/place/${slug(`${p.name} ${p.area}`)}-${p.id.slice(0, 8)}`;
+
 const hasPin = p => p.lat != null && p.lng != null;
 // Plain Google Maps links: free, and need no API key. With a pin, directions go to the exact spot.
 const mapsUrl = p => hasPin(p)
@@ -560,7 +576,7 @@ function cardHTML(p) {
           <span class="badge">${esc(p.category)}</span>
           ${ratingHTML(p.id)}
         </div>
-        <h3 class="card-title"><a href="#/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>
+        <h3 class="card-title"><a href="${esc(placePath(p))}">${esc(p.name)}</a></h3>
         <p class="card-area"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}${nearMe && here && hasPin(p) ? ` &middot; ${distanceText(distanceKm(here, p))} away` : ''}</p>
         ${latest ? `<p class="card-quote">"${esc(latest.text)}"</p>` : ''}
       </div>
@@ -578,7 +594,7 @@ let filter = 'All';
 let nearMe = false;   // Explore: nearest places first
 const render = {
   home() {
-    const none = 'Nothing here yet. <a href="#/share">Share the first experience</a>.';
+    const none = 'Nothing here yet. <a href="/share">Share the first experience</a>.';
     fill('top-list', [...db.places].sort((a, b) => scoreOf(b.id) - scoreOf(a.id)).slice(0, 3), none);
     fill('recent-list', [...db.places].sort((a, b) => latestTime(b) - latestTime(a)), none);
   },
@@ -598,7 +614,7 @@ const render = {
       found.sort((a, b) => km(a) === km(b) ? 0 : km(a) - km(b));
     }
     $('explore-title').textContent = (filter === 'All' ? 'All places' : filter) + (nearMe ? ', nearest first' : '');
-    fill('explore-list', found, 'No places match. Been somewhere that should be here? <a href="#/share">Share it</a>.');
+    fill('explore-list', found, 'No places match. Been somewhere that should be here? <a href="/share">Share it</a>.');
   },
 
   saved() {
@@ -613,7 +629,7 @@ const render = {
     const places = db.places.filter(p => experiencesOf(p.id).some(e => mine.includes(e.id)));
     renderHidden();
     if (me?.isAdmin) renderQueue(); else $('admin-panel').hidden = true;
-    fill('mine-list', places, 'You have not reviewed anywhere yet. <a href="#/share">Share your first experience</a>.');
+    fill('mine-list', places, 'You have not reviewed anywhere yet. <a href="/share">Share your first experience</a>.');
   },
 
   share() {
@@ -632,10 +648,10 @@ function renderPlace(p) {
     <p class="card-area" style="font-size:15px"><i class="fa-solid fa-location-dot"></i> ${esc(p.area)}</p>
     <p>${ratingHTML(p.id)}</p>
     <div class="place-actions">
-      ${list.some(e => mine.includes(e.id)) ? '' : `<a class="btn" href="#/share/${encodeURIComponent(p.id)}"><i class="fa-solid fa-pen"></i> Add your experience</a>`}
+      ${list.some(e => mine.includes(e.id)) ? '' : `<a class="btn" href="/share/${encodeURIComponent(p.id)}"><i class="fa-solid fa-pen"></i> Add your experience</a>`}
       <a class="btn ghost" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Directions</a>
-      ${hasPin(p) ? `<a class="btn ghost" href="#/map/${encodeURIComponent(p.id)}"><i class="fa-solid fa-map"></i> Show on map</a>` : ''}
-      ${!hasPin(p) || me?.isAdmin ? `<a class="btn ghost" href="#/pin/${encodeURIComponent(p.id)}"><i class="fa-solid fa-location-dot"></i> ${hasPin(p) ? 'Move pin' : 'Add to map'}</a>` : ''}
+      ${hasPin(p) ? `<a class="btn ghost" href="/map/${encodeURIComponent(p.id)}"><i class="fa-solid fa-map"></i> Show on map</a>` : ''}
+      ${!hasPin(p) || me?.isAdmin ? `<a class="btn ghost" href="/pin/${encodeURIComponent(p.id)}"><i class="fa-solid fa-location-dot"></i> ${hasPin(p) ? 'Move pin' : 'Add to map'}</a>` : ''}
       <button class="btn ghost" data-link="${esc(p.id)}"><i class="fa-solid fa-share-nodes"></i> Send</button>
     </div>
     <h3 style="margin-bottom:14px">Experiences</h3>
@@ -661,15 +677,32 @@ function renderPlace(p) {
 
 /* ======================================================================
    ROUTER - the address bar decides what is on screen:
-     #/home  #/explore  #/map  #/map/<placeId>  #/pin/<placeId>  #/saved  #/account  #/share  #/share/<placeId>  #/place/<placeId>
+     /  /explore  /map  /map/<id>  /pin/<id>  /saved  /account  /share  /share/<id>
+     /place/<name>-<code>   code = first 8 characters of the place's id
    ====================================================================== */
 let section = '';          // section currently showing
 let openedInside = false;  // true when the place was opened from within the site
 let cameFromLink = false;  // true when the visitor arrived straight on a place link
 let returnFocus = null;    // link to focus again after the place sheet closes
 
+// Opens an address inside the site without reloading the page.
+function go(path, replace = false) {
+  path = new URL(path, location.origin).pathname;      // same form as the address bar, also for Urdu names
+  if (path !== location.pathname) history[replace ? 'replaceState' : 'pushState'](null, '', path);
+  route();
+}
+
+// Finds a place from its address. Also accepts the full id used by older links.
+function placeFromAddress(text) {
+  const code = /(?:^|-)([0-9a-f]{8})$/.exec(text)?.[1];
+  return getPlace(text) || (code && db.places.find(p => p.id.startsWith(code)));
+}
+
 function route() {
-  const [, page = 'home', rawId = ''] = location.hash.split('/');
+  // Links shared before step 6 looked like /#/place/<id>. Turn them into the new form.
+  if (location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1).replace(/^\/home$/, '/'));
+  const [, section1, rawId = ''] = location.pathname.split('/');
+  const page = section1 || 'home';
   let id = '';
   try { id = decodeURIComponent(rawId); } catch { /* badly formed link: treated as not found */ }
 
@@ -678,14 +711,15 @@ function route() {
     if (status !== 'ok') return;             // start() calls route() again after loading
     openedInside = !cameFromLink;
     cameFromLink = false;
-    const p = getPlace(id);
-    if (!p) { showToast('That place was not found.'); location.replace('#/home'); return; }
+    const p = placeFromAddress(id);
+    if (!p) { showToast('That place was not found.'); go('/', true); return; }
+    if (location.pathname !== encodeURI(placePath(p))) history.replaceState(null, '', placePath(p));
     returnFocus = document.activeElement;
     renderPlace(p);
     $('place-modal').classList.add('active');
     $('modal-content').scrollTop = 0;
     $('modal-content').focus();
-    document.title = `${p.name} - LocalX`;
+    document.title = `${p.name}, ${p.area} - LocalX`;   // same as site-worker.js
     return;
   }
 
@@ -697,8 +731,8 @@ function route() {
   if (page === 'pin') {
     if (status !== 'ok') { showSection('home'); return; }          // start() calls route() again after loading
     pinPlace = getPlace(id);
-    if (!pinPlace) { location.replace('#/home'); return; }
-    if (!me) { showToast('Please sign in to add a pin.'); location.replace('#/account'); return; }
+    if (!pinPlace) { go('/', true); return; }
+    if (!me) { showToast('Please sign in to add a pin.'); go('/account', true); return; }
     pinFromPlace = wasOpen;
     if (section === 'pin') renderPin();
   }
@@ -714,7 +748,7 @@ function showSection(name) {
   section = name;
   document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === name));
   document.querySelectorAll('.nav-item').forEach(a => {
-    const on = a.getAttribute('href') === '#/' + name;
+    const on = a.getAttribute('href') === (name === 'home' ? '/' : '/' + name);
     a.classList.toggle('active', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -722,13 +756,23 @@ function showSection(name) {
 }
 
 function closePlace() {
-  if (openedInside) history.back(); else location.hash = '#/home';
+  if (openedInside) history.back(); else go('/', true);
 }
 
 /* ======================================================================
    EVENTS
    ====================================================================== */
-window.addEventListener('hashchange', route);
+window.addEventListener('popstate', route);      // Back and Forward buttons
+window.addEventListener('hashchange', route);    // an old-style link pasted into an open page
+
+// Links to pages inside the site open without a reload. Everything else is left alone.
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href]');
+  if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (a.target || a.origin !== location.origin || /^\/(privacy|terms)$/.test(a.pathname)) return;
+  e.preventDefault();
+  go(a.pathname);
+});
 
 document.addEventListener('click', async e => {
   const save = e.target.closest('[data-save]');
@@ -782,9 +826,10 @@ document.addEventListener('click', async e => {
 
   const link = e.target.closest('[data-link]');
   if (link) {
-    const url = location.href.split('#')[0] + '#/place/' + encodeURIComponent(link.dataset.link);
+    const shared = getPlace(link.dataset.link);
+    const url = location.origin + encodeURI(placePath(shared));
     try {
-      if (navigator.share) await navigator.share({ title: getPlace(link.dataset.link).name, url });
+      if (navigator.share) await navigator.share({ title: `${shared.name}, ${shared.area}`, url });
       else { await navigator.clipboard.writeText(url); showToast('Link copied'); }
     } catch (err) {
       if (err.name !== 'AbortError') showToast('Could not copy. Use the address bar link.');
@@ -796,7 +841,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('error', e => { if (e.target.matches?.('.photo img')) e.target.remove(); }, true);
 
 $('searchInput').addEventListener('input', () => {
-  if (section !== 'explore') location.hash = '#/explore';
+  if (section !== 'explore') go('/explore');
   else render.explore();
 });
 
@@ -869,7 +914,7 @@ const pinData = () => ({
 async function renderMap() {
   const missing = db.places.filter(p => !hasPin(p));
   $('map-note').innerHTML = status !== 'ok' ? '' : missing.length
-    ? 'Not on the map yet. Know where it is? Open it and tap "Add to map": ' + missing.slice(0, 20).map(p => `<a href="#/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a>`).join(', ')
+    ? 'Not on the map yet. Know where it is? Open it and tap "Add to map": ' + missing.slice(0, 20).map(p => `<a href="${esc(placePath(p))}">${esc(p.name)}</a>`).join(', ')
     : 'Tap a pin to read the experiences.';
 
   if (mainMap) {
@@ -899,7 +944,7 @@ async function renderMap() {
     map.addLayer({ id: 'pins', type: 'circle', source: 'places', filter: ['!', ['has', 'point_count']], paint: { ...circle, 'circle-radius': 11 } });
     map.addLayer({ id: 'pin-names', type: 'symbol', source: 'places', filter: ['!', ['has', 'point_count']], layout: { ...text, 'text-field': ['get', 'name'], 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 9 }, paint: { 'text-color': '#1e1b4b', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
 
-    map.on('click', 'pins', e => { location.hash = '#/place/' + encodeURIComponent(e.features[0].properties.id); });
+    map.on('click', 'pins', e => { go(placePath(getPlace(e.features[0].properties.id))); });
     map.on('click', 'groups', async e => {
       const group = e.features[0];
       const zoom = await map.getSource('places').getClusterExpansionZoom(group.properties.cluster_id);
@@ -974,7 +1019,7 @@ function renderPin() {
 }
 // Going back (not forward) to the place keeps the Back button working as expected.
 let pinFromPlace = false;
-const backToPlace = () => pinFromPlace ? history.back() : location.replace('#/place/' + encodeURIComponent(pinPlace.id));
+const backToPlace = () => pinFromPlace ? history.back() : go(placePath(pinPlace), true);
 $('pin-cancel').addEventListener('click', backToPlace);
 $('pin-save').addEventListener('click', async e => {
   if (!pagePicker.pin) return showToast('Tap the map to add a pin first.');
@@ -994,7 +1039,7 @@ function openReport(button) {
   box.hidden = !box.hidden;
   if (box.hidden) return;
   if (!me) {
-    box.innerHTML = `<a href="#/account">Sign in</a> to report this post, or email <a href="mailto:${CONTACT}">${CONTACT}</a>.`;
+    box.innerHTML = `<a href="/account">Sign in</a> to report this post, or email <a href="mailto:${CONTACT}">${CONTACT}</a>.`;
     return;
   }
   box.innerHTML = `
@@ -1083,9 +1128,9 @@ async function sendDecision(button) {
     // "restore" and "keep" are the same to the server: show the post, clear its reports.
     await api('/admin/decide', 'POST', { action: decide === 'restore' ? 'keep' : decide, id });
     await Promise.all([loadData(), loadMe()]);
-    const openId = location.hash.startsWith('#/place/') && decodeURIComponent(location.hash.split('/')[2]);
+    const openId = location.pathname.startsWith('/place/') && location.pathname.slice(-8);
     render[section]();
-    if (openId) { if (getPlace(openId)) renderPlace(getPlace(openId)); else closePlace(); }
+    if (openId) { const p = placeFromAddress(openId); if (p) renderPlace(p); else closePlace(); }
     showToast({
       keep: 'Kept. Visitors can see it',
       restore: 'Back on the site. Visitors can see it',
@@ -1239,7 +1284,7 @@ $('share-form').addEventListener('submit', async e => {
     setStars(0);
     showToast('Experience shared');
     if (status !== 'ok') await loadData();
-    location.hash = '#/place/' + encodeURIComponent(place.id);
+    go(placePath(place));
   } catch (err) {
     showToast(err.message);             // the form keeps what was typed
   } finally {
@@ -1254,8 +1299,9 @@ async function start() {
   if (!section) route(); else render[section]();   // show the page right away
   await loading;
   render[section]();
-  if (/^#\/(place|share|map|pin)\/./.test(location.hash)) route();
+  if (/^\/(place|share|map|pin)\/./.test(location.pathname)) route();
 }
+$('server-page')?.remove();   // the plain version for readers that do not run code
 setStars(0);
 start();
 </script>

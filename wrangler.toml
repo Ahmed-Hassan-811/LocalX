@@ -2,11 +2,21 @@
 # Cloudflare reads this file each time you push to GitHub.
 
 name = "localx"                     # gives https://localx.dev811.workers.dev
+main = "site-worker.js"             # builds the place pages and the sitemap
 compatibility_date = "2026-10-01"
 workers_dev = true
 
-# There is no server code here, only files. Everything inside "public" goes
-# online. Files outside it (like README.md) do not.
+[observability]
+enabled = true                      # keep error logs
+
+# Everything inside "public" goes online as it is. Files outside it do not.
 [assets]
 directory = "./public"
+binding = "ASSETS"
 not_found_handling = "single-page-application"   # unknown addresses open the site
+run_worker_first = ["/place/*", "/sitemap.xml"]  # only these run code, which saves free-plan requests
+
+# Lets this Worker talk to localx-api directly, inside Cloudflare.
+[[services]]
+binding = "API"
+service = "localx-api"

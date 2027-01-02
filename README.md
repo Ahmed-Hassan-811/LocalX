@@ -9,6 +9,9 @@ A site where people share experiences of places they have visited, so others can
 | File | What it is |
 |---|---|
 | `public/index.html` | The whole site: page, styles and code in one file. No build step. |
+| `public/preview.png` | Picture shown when a link without its own photo is shared. |
+| `public/robots.txt` | Tells search engines where the sitemap is. |
+| `site-worker.js` | Builds each place's page for WhatsApp, Facebook and Google, and the sitemap. |
 | `public/privacy.html` | Privacy page. Update it whenever the site starts storing something new. |
 | `public/terms.html` | The rules people agree to when they sign in. |
 | `public/_headers` | Security headers. Also hides the site from Google until launch. |
@@ -41,9 +44,12 @@ Pushing to `main` deploys automatically. Cloudflare Worker name: `localx`. Build
 - **Step 2 (done):** shared database, hosted on Cloudflare
 - **Step 3 (done):** Google sign-in
 - **Step 4 (done):** report button, review queue, blocking, privacy and terms pages
-- **Step 5 (this version):** real map, pins, nearest first
+- **Step 5 (done):** real map, pins, nearest first
+- **Step 6 (this version):** real addresses, link previews, pages Google can read
 - **Later:** photo upload
 
 ## Before going public
 
-Remove the `X-Robots-Tag` line from `public/_headers` so Google can find the site.
+Remove the `X-Robots-Tag` line from `public/_headers` so Google can find the site. Place pages use the same file.
+
+If the site moves to its own domain, change the address in `public/index.html` (the preview lines at the top), `public/robots.txt`, and `SITE_ORIGIN` in the API's `wrangler.toml`.
